@@ -148,10 +148,17 @@ everything and creates the tables.
   A worker who logs out and back in within the same shift time continues the same shift with the same
   cash, with 10 minutes of tolerance after the shift time ends (`SHIFT_GRACE_MINUTES`): a worker of the
   08:00–16:00 shift who logs back in before 16:10 continues. Later, their next login starts a new shift at 0.
-- At the top of the room board the worker sees **Arka e turnit**: the money they took in this shift
-  (starts at 0 for a new shift). The rooms themselves don't change between shifts.
-- The logout email to the owner includes the shift's cash. **Historiku → Turnet** lists the shifts of the
-  last 72 hours with each one's cash, to compare with the money handed over.
+- At the top of the room board the worker sees **Xhiro · Shpenzime · Në arkë**: the money they took in
+  this shift, what they paid out of the drawer, and what should be left in it (starts at 0 for a new
+  shift). The rooms themselves don't change between shifts. The admin sees the same for the shift
+  running now.
+- **Expenses** (supplies, small purchases paid from the drawer): the worker taps **+ Shpenzim**, writes
+  the amount and what it was for. Tapping the totals opens the **shift report** with the list. A worker
+  can remove their own expense within 10 minutes (a typing mistake); after that only the admin. Removed
+  expenses stay visible, crossed out, with who removed them.
+- The logout email to the owner includes the shift's takings, expenses (each one) and cash in the drawer.
+  **Historiku → Turnet** lists the shifts of the last 72 hours with **Xhiro, Shpenzime, Në arkë** and the
+  expenses under each shift, to compare with the money handed over.
 - The cash is worked out from the payments each worker recorded, so it always matches the stays.
 
 ## Security (Administrimi)

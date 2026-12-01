@@ -24,6 +24,7 @@ import LateCheckoutDialog, { LateCheckout } from "./LateCheckoutDialog";
 import Notice, { NoticeData } from "./Notice";
 import PaymentDialog, { PaymentRequest } from "./PaymentDialog";
 import PackageDialog, { PackageRequest } from "./PackageDialog";
+import ShiftDialog from "./ShiftDialog";
 import type { ShiftSummary } from "@/lib/shifts";
 
 const REFRESH_INTERVAL_MS = 5000;
@@ -34,7 +35,7 @@ interface BoardData {
   settings: Settings;
   packages: Package[];
   nightNow: boolean; // night window: the night package is suggested
-  shift: ShiftSummary | null; // the worker's shift; null for admins (or no shift open)
+  shift: ShiftSummary | null; // the worker's own shift; for the admin the shift running now; null if none
   rooms: RoomView[];
 }
 
@@ -69,6 +70,7 @@ export default function RoomBoard({ isAdmin }: { isAdmin: boolean }) {
   const [payment, setPayment] = useState<{ request: PaymentRequest; stay: Stay } | null>(null);
   const [notice, setNotice] = useState<NoticeData | null>(null);
   const [manualCode, setManualCode] = useState("");
+  const [shiftReportOpen, setShiftReportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useWakeLock();
@@ -413,16 +415,24 @@ export default function RoomBoard({ isAdmin }: { isAdmin: boolean }) {
           <span className="stat occupied">Të zëna {counts.occupied + counts.overdue}</span>
           {counts.overdue > 0 && <span className="stat overdue">Kohë e kaluar {counts.overdue}</span>}
           {counts.cleaning > 0 && <span className="stat cleaning">Për pastrim {counts.cleaning}</span>}
-          {/* Workers: money taken in this shift (starts at 0 at login). The rooms above stay as they are. */}
-          {!isAdmin &&
-            (data.shift ? (
-              <span className="stat shift" title={`${data.shift.payments} pagesa`}>
-                Arka e turnit {formatMoney(data.shift.cash, settings.currency)}
-                <span className="stat-note"> · nga {formatTime(data.shift.started_at, timezone)}</span>
-              </span>
-            ) : (
-              <span className="stat shift">Turni nuk është hapur: dilni dhe hyni sërish</span>
-            ))}
+          {/* Shift: takings, expenses and what should be in the drawer (tap for the report).
+              Workers see their own shift (starts at 0 at login, the rooms stay as they are);
+              the admin sees the shift running now. */}
+          {data.shift && (
+            <button type="button" className="stat shift" onClick={() => setShiftReportOpen(true)} title="Raporti i turnit">
+              {isAdmin && `Turni: ${data.shift.user_name} · `}
+              Xhiro {formatMoney(data.shift.cash, settings.currency)}
+              {data.shift.expenses > 0 && ` · Shpenzime ${formatMoney(data.shift.expenses, settings.currency)}`}
+              {` · Në arkë ${formatMoney(data.shift.in_drawer, settings.currency)}`}
+              <span className="stat-note"> · nga {formatTime(data.shift.started_at, timezone)}</span>
+            </button>
+          )}
+          {!isAdmin && data.shift && (
+            <button type="button" className="stat add-expense" onClick={() => setShiftReportOpen(true)}>
+              + Shpenzim
+            </button>
+          )}
+          {!isAdmin && !data.shift && <span className="stat shift">Turni nuk është hapur: dilni dhe hyni sërish</span>}
         </div>
         <span className="spacer" />
         <span className="clock">{new Date(now).toLocaleTimeString("sq-AL", { timeZone: timezone, hourCycle: "h23" })}</span>
@@ -511,6 +521,18 @@ export default function RoomBoard({ isAdmin }: { isAdmin: boolean }) {
           onMarkCleaned={() => handleMarkCleaned(openRoom)}
           onPayLastStay={() => handlePayLastStay(openRoom)}
           onStayAction={(action) => handleRoomDialogAction(openRoom, action)}
+        />
+      )}
+
+      {shiftReportOpen && data.shift && (
+        <ShiftDialog
+          shift={data.shift}
+          isAdmin={isAdmin}
+          currency={settings.currency}
+          timezone={timezone}
+          now={now}
+          onClose={() => setShiftReportOpen(false)}
+          onChanged={loadRooms}
         />
       )}
 

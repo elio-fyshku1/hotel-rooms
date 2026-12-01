@@ -1,0 +1,187 @@
+"use client";
+/**
+ * Shift report: takings, expenses and what should be in the cash drawer.
+ *
+ * The worker on shift writes here every expense paid from the drawer
+ * (supplies, small purchases for the hotel) and can remove their own within
+ * 10 minutes, in case of a typing mistake. The admin sees the same report for
+ * the shift running now and can remove any expense. Removed expenses stay in
+ * the list, crossed out, with who removed them.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { WORKER_CANCEL_MINUTES } from "@/lib/types";
+import type { ShiftExpense, ShiftSummary } from "@/lib/shifts";
+import { formatMoney, formatTime } from "@/lib/format";
+import { sendJson } from "@/components/apiClient";
+
+interface ShiftDialogProps {
+  shift: ShiftSummary;
+  isAdmin: boolean;
+  currency: string;
+  timezone: string;
+  now: number;            // server-corrected clock, ms
+  onClose: () => void;
+  onChanged: () => void;  // reload the board (its totals)
+}
+
+export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, onClose, onChanged }: ShiftDialogProps) {
+  const [expenses, setExpenses] = useState<ShiftExpense[]>([]);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const money = (value: number) => formatMoney(value, currency);
+
+  /** Loads the shift's expenses. */
+  const loadExpenses = useCallback(async () => {
+    const response = await fetch(`/api/shift/expenses?shift=${shift.id}`, { cache: "no-store" });
+    if (response.ok) setExpenses((await response.json()).expenses);
+  }, [shift.id]);
+
+  useEffect(() => {
+    loadExpenses();
+  }, [loadExpenses]);
+
+  // Esc closes the dialog
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  /** Sends a change, then reloads the list and the board. */
+  async function change(body: unknown, method: "POST" | "DELETE") {
+    setBusy(true);
+    setError("");
+    try {
+      await sendJson("/api/shift/expenses", body, method);
+      await loadExpenses();
+      onChanged();
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdd(event: React.FormEvent) {
+    event.preventDefault();
+    if (await change({ amount: Number(amount.replace(",", ".")), note }, "POST")) {
+      setAmount("");
+      setNote("");
+    }
+  }
+
+  /** Minutes the worker still has to remove their own expense (0 = no longer). */
+  function minutesLeftToRemove(expense: ShiftExpense): number {
+    const passed = (now - new Date(expense.at).getTime()) / 60000;
+    return Math.max(0, Math.ceil(WORKER_CANCEL_MINUTES - passed));
+  }
+
+  return (
+    <div className="overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="modal wide">
+        <h2>Raporti i turnit</h2>
+        <p className="muted" style={{ marginTop: -6 }}>
+          {shift.user_name} · nga {formatTime(shift.started_at, timezone)}
+          {shift.ended_at ? ` deri ${formatTime(shift.ended_at, timezone)}` : " (në turn)"}
+        </p>
+
+        <div className="shift-totals">
+          <div>
+            <div className="muted small">Xhiro</div>
+            <div className="shift-amount">{money(shift.cash)}</div>
+            <div className="muted small">{shift.payments === 1 ? "1 pagesë" : `${shift.payments} pagesa`}</div>
+          </div>
+          <div>
+            <div className="muted small">Shpenzime</div>
+            <div className="shift-amount text-red">− {money(shift.expenses)}</div>
+            <div className="muted small">{shift.expense_count === 1 ? "1 shpenzim" : `${shift.expense_count} shpenzime`}</div>
+          </div>
+          <div className="in-drawer">
+            <div className="muted small">Në arkë</div>
+            <div className="shift-amount">{money(shift.in_drawer)}</div>
+            <div className="muted small">xhiro − shpenzime</div>
+          </div>
+        </div>
+
+        {/* Only the worker on shift writes expenses */}
+        {!isAdmin && !shift.ended_at && (
+          <form className="expense-form" onSubmit={handleAdd}>
+            <div style={{ width: 130 }}>
+              <label htmlFor="expense-amount">Shuma</label>
+              <input
+                id="expense-amount"
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                placeholder="0"
+                autoFocus
+                autoComplete="off"
+              />
+            </div>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <label htmlFor="expense-note">Për çfarë</label>
+              <input
+                id="expense-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="p.sh. detergjent, ujë, çarçafë"
+                maxLength={200}
+                autoComplete="off"
+              />
+            </div>
+            <button className="btn blue" disabled={busy || !amount || !note.trim()}>
+              Shto shpenzimin
+            </button>
+          </form>
+        )}
+        {error && <p className="text-red small">{error}</p>}
+
+        <h3 style={{ marginBottom: 6 }}>Shpenzimet</h3>
+        {expenses.length === 0 && <p className="muted small">Nuk ka shpenzime në këtë turn.</p>}
+        <div className="expense-list">
+          {expenses.map((expense) => {
+            const left = minutesLeftToRemove(expense);
+            const canRemove = !expense.removed_at && (isAdmin || (left > 0 && !shift.ended_at));
+            return (
+              <div key={expense.id} className={`expense-row${expense.removed_at ? " removed" : ""}`}>
+                <span className="muted">{formatTime(expense.at, timezone)}</span>
+                <span className="expense-note">
+                  <span className="expense-text">{expense.note}</span>
+                  {expense.removed_at && (
+                    <span className="muted small">
+                      {" "}
+                      (fshirë nga {expense.removed_by_name} në {formatTime(expense.removed_at, timezone)})
+                    </span>
+                  )}
+                </span>
+                <span className="expense-amount">{money(expense.amount)}</span>
+                {canRemove ? (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() => change({ id: expense.id }, "DELETE")}
+                  >
+                    Fshi{!isAdmin && ` · ${left} min`}
+                  </button>
+                ) : (
+                  <span />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <button className="btn big" style={{ marginTop: 16, width: "100%" }} onClick={onClose}>
+          Mbyll
+        </button>
+      </div>
+    </div>
+  );
+}

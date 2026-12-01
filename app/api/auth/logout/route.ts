@@ -1,14 +1,14 @@
 /**
  * POST /api/auth/logout
  * Ends the session. A worker's logout closes their shift, is written to the
- * login history and emailed to the owner with the shift's cash (if login
- * alerts are on).
+ * login history and emailed to the owner with the shift's takings, expenses
+ * and cash in the drawer (if login alerts are on).
  */
 import { NextResponse } from "next/server";
 import { destroySession, getCurrentUser } from "@/lib/auth";
 import { clientIp, getHotelRule, isHotelIp } from "@/lib/network";
 import { alertLogin, logLogin } from "@/lib/notify";
-import { closeShift } from "@/lib/shifts";
+import { closeShift, listExpenses } from "@/lib/shifts";
 
 // Note the logout, then delete the session cookie
 export async function POST(request: Request) {
@@ -20,7 +20,8 @@ export async function POST(request: Request) {
     await logLogin({ username: user.username, userId: user.id, result: "logout", ip, userAgent, fromHotel });
     if (user.role === "worker") {
       const shift = await closeShift(user.id);
-      alertLogin({ name: user.full_name || user.username, kind: "logout", ip, userAgent, fromHotel, shift });
+      const expenses = shift ? await listExpenses([shift.id]) : [];
+      alertLogin({ name: user.full_name || user.username, kind: "logout", ip, userAgent, fromHotel, shift, expenses });
     }
   }
   await destroySession();

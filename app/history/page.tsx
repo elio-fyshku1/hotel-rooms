@@ -5,8 +5,8 @@
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/stays";
 import { getHistory, HistoryRow, HISTORY_HOURS } from "@/lib/history";
-import { recentShifts } from "@/lib/shifts";
-import { formatDateTime, formatDuration, formatMoney } from "@/lib/format";
+import { listExpenses, recentShifts } from "@/lib/shifts";
+import { formatDateTime, formatDuration, formatMoney, formatTime } from "@/lib/format";
 import NavBar from "@/components/NavBar";
 
 const STATUS_LABELS: Record<HistoryRow["status"], string> = {
@@ -40,6 +40,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   const rows = await getHistory(from, to, room || undefined);
   // Shifts of the same period the search allows (to check each worker's cash)
   const shifts = await recentShifts(HISTORY_HOURS);
+  const expenses = await listExpenses(shifts.map((shift) => shift.id));
   // Shortcut for amounts in the hotel currency
   const money = (amount: number) => formatMoney(amount, settings.currency);
 
@@ -135,23 +136,52 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                   <th>Punëtori</th>
                   <th>Fillimi</th>
                   <th>Mbarimi</th>
-                  <th className="text-right">Arka e turnit</th>
+                  <th className="text-right">Xhiro</th>
                   <th className="text-right">Pagesa</th>
+                  <th className="text-right">Shpenzime</th>
+                  <th className="text-right">Në arkë</th>
                 </tr>
               </thead>
               <tbody>
-                {shifts.map((shift) => (
-                  <tr key={shift.id}>
-                    <td>{shift.user_name}</td>
-                    <td>{formatDateTime(shift.started_at, settings.timezone)}</td>
-                    <td>
-                      {shift.ended_at ? formatDateTime(shift.ended_at, settings.timezone) : <span className="badge open">në turn</span>}
-                      {shift.ended_by === "next_login" && <span className="muted small"> (nuk doli, u mbyll nga turni tjetër)</span>}
-                    </td>
-                    <td className="text-right">{money(shift.cash)}</td>
-                    <td className="text-right">{shift.payments}</td>
-                  </tr>
-                ))}
+                {shifts.map((shift) => {
+                  const shiftExpenses = expenses.filter((expense) => expense.shift_id === shift.id);
+                  return [
+                    <tr key={shift.id}>
+                      <td>{shift.user_name}</td>
+                      <td>{formatDateTime(shift.started_at, settings.timezone)}</td>
+                      <td>
+                        {shift.ended_at ? formatDateTime(shift.ended_at, settings.timezone) : <span className="badge open">në turn</span>}
+                        {shift.ended_by === "next_login" && <span className="muted small"> (nuk doli, u mbyll nga turni tjetër)</span>}
+                      </td>
+                      <td className="text-right">{money(shift.cash)}</td>
+                      <td className="text-right">{shift.payments}</td>
+                      <td className="text-right">{shift.expenses > 0 ? `− ${money(shift.expenses)}` : "-"}</td>
+                      <td className="text-right">
+                        <strong>{money(shift.in_drawer)}</strong>
+                      </td>
+                    </tr>,
+                    // What was spent, under the shift (removed ones crossed out)
+                    shiftExpenses.length > 0 && (
+                      <tr key={`${shift.id}-expenses`} className="expense-detail">
+                        <td colSpan={7} className="small muted">
+                          Shpenzime:{" "}
+                          {shiftExpenses.map((expense, index) => (
+                            <span key={expense.id}>
+                              {index > 0 && " · "}
+                              {expense.removed_at ? (
+                                <s title={`Fshirë nga ${expense.removed_by_name}`}>
+                                  {formatTime(expense.at, settings.timezone)} {expense.note} {money(expense.amount)}
+                                </s>
+                              ) : (
+                                `${formatTime(expense.at, settings.timezone)} ${expense.note} ${money(expense.amount)}`
+                              )}
+                            </span>
+                          ))}
+                        </td>
+                      </tr>
+                    ),
+                  ];
+                })}
               </tbody>
             </table>
           </div>

@@ -148,7 +148,10 @@ th { color: var(--muted); font-weight: 600; }
 .stat.occupied { color: #fca5a5; }
 .stat.overdue { background: var(--red); color: white; }
 .stat.cleaning { color: #fcd34d; }
-.stat.shift { color: #93c5fd; }               /* worker's shift cash */
+.stat.shift { color: #93c5fd; }               /* shift takings, expenses, cash in the drawer */
+button.stat { border: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 700; }
+button.stat:hover { filter: brightness(1.2); }
+.stat.add-expense { color: #fcd34d; }
 .stat-note { font-weight: 500; opacity: 0.75; }
 
 .clock { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -275,6 +278,20 @@ th { color: var(--muted); font-weight: 600; }
 }
 
 .payment-amount { margin: 0; font-size: 34px; font-weight: 800; }
+.modal.wide { max-width: 620px; }
+
+/* Shift report */
+.shift-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.shift-totals > div { padding: 10px 12px; background: var(--panel-2); border-radius: 12px; }
+.shift-totals .in-drawer { outline: 2px solid var(--green); }
+.shift-amount { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.expense-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+.expense-list { display: flex; flex-direction: column; gap: 6px; }
+.expense-row { display: grid; grid-template-columns: 48px 1fr auto auto; align-items: center; gap: 10px;
+  padding: 8px 10px; background: var(--panel-2); border-radius: 10px; font-size: 15px; }
+.expense-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
+.expense-row.removed .expense-text, .expense-row.removed .expense-amount { text-decoration: line-through; opacity: 0.6; }
+@media (max-width: 520px) { .shift-totals { grid-template-columns: 1fr; } }
 
 .details { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 15px; }
 .details dt { color: var(--muted); }

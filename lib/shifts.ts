@@ -1,12 +1,16 @@
 /**
- * Worker shifts and the cash taken in each one.
+ * Worker shifts: the money taken in each one, what was spent from the cash
+ * drawer, and what should be left in it.
  *
- * Opening and closing happen at login and logout. The cash of a shift is
+ * Opening and closing happen at login and logout. The takings of a shift are
  * worked out from the payment events of that worker between the start and
  * the end of the shift; payments of stays that were later cancelled don't
- * count (the money went back to the guest). Admins don't have shifts.
+ * count (the money went back to the guest). Expenses are written by the
+ * worker during the shift (supplies, small purchases). Admins don't have shifts.
  */
 import { query } from "./db";
+import { UserError } from "./errors";
+import { WORKER_CANCEL_MINUTES } from "./types";
 
 export interface ShiftSummary {
   id: number;
@@ -14,8 +18,23 @@ export interface ShiftSummary {
   started_at: string;
   ended_at: string | null;
   ended_by: "" | "logout" | "next_login";
-  cash: number;
+  cash: number;        // takings: payments received in the shift
   payments: number;
+  expenses: number;    // taken out of the drawer (removed expenses don't count)
+  expense_count: number;
+  in_drawer: number;   // cash - expenses: what should be in the drawer
+}
+
+export interface ShiftExpense {
+  id: number;
+  shift_id: number;
+  user_id: number;
+  user_name: string;
+  at: string;
+  amount: number;
+  note: string;
+  removed_at: string | null;
+  removed_by_name: string | null;
 }
 
 // One row per shift with its cash, used by every query below
@@ -24,13 +43,26 @@ const SHIFT_SUMMARY = `
          coalesce(nullif(u.full_name, ''), u.username) as user_name,
          sh.started_at, sh.ended_at, sh.ended_by,
          coalesce(sum(e.amount) filter (where st.status <> 'cancelled'), 0) as cash,
-         count(e.id) filter (where st.status <> 'cancelled')::int as payments
+         count(e.id) filter (where st.status <> 'cancelled')::int as payments,
+         (select coalesce(sum(x.amount), 0) from shift_expenses x
+           where x.shift_id = sh.id and x.removed_at is null) as expenses,
+         (select count(*) from shift_expenses x
+           where x.shift_id = sh.id and x.removed_at is null)::int as expense_count
     from shifts sh
     join users u on u.id = sh.user_id
     left join stay_events e
            on e.kind = 'payment' and e.user_id = sh.user_id
           and e.at >= sh.started_at and e.at < coalesce(sh.ended_at, now())
     left join stays st on st.id = e.stay_id`;
+
+/** Shift summaries matching `where` (on sh), with what should be in the drawer. */
+function summaries(where: string, params: unknown[], tail = ""): Promise<ShiftSummary[]> {
+  return query<ShiftSummary>(
+    `select s.*, s.cash - s.expenses as in_drawer
+       from (${SHIFT_SUMMARY} where ${where} group by sh.id, u.id) s ${tail}`,
+    params
+  );
+}
 
 /**
  * The hotel's shift times: hour (hotel time) at which each shift starts.
@@ -88,8 +120,7 @@ export async function openShift(userId: number): Promise<ShiftSummary | null> {
     [userId, SHIFT_START_HOURS, SHIFT_GRACE_MINUTES]
   );
   if (reopened.length > 0) {
-    const rows = await query<ShiftSummary>(`${SHIFT_SUMMARY} where sh.id = $1 group by sh.id, u.id`, [reopened[0].id]);
-    return rows[0];
+    return (await summaries("sh.id = $1", [reopened[0].id]))[0];
   }
 
   await query(`insert into shifts (user_id) values ($1)`, [userId]);
@@ -105,24 +136,85 @@ export async function closeShift(userId: number): Promise<ShiftSummary | null> {
     [userId]
   );
   if (closed.length === 0) return null;
-  const rows = await query<ShiftSummary>(`${SHIFT_SUMMARY} where sh.id = $1 group by sh.id, u.id`, [closed[0].id]);
-  return rows[0];
+  return (await summaries("sh.id = $1", [closed[0].id]))[0];
 }
 
 /** The worker's open shift with the cash so far, or null (no shift open). */
 export async function currentShift(userId: number): Promise<ShiftSummary | null> {
-  const rows = await query<ShiftSummary>(
-    `${SHIFT_SUMMARY} where sh.user_id = $1 and sh.ended_at is null group by sh.id, u.id`,
-    [userId]
-  );
-  return rows[0] ?? null;
+  return (await summaries("sh.user_id = $1 and sh.ended_at is null", [userId]))[0] ?? null;
+}
+
+/** The shift running now (any worker), for the admin's board; null if nobody is on shift. */
+export async function runningShift(): Promise<ShiftSummary | null> {
+  return (await summaries("sh.ended_at is null", [], "order by s.started_at desc limit 1"))[0] ?? null;
 }
 
 /** Shifts started in the last `hours` hours, newest first (History page). */
 export async function recentShifts(hours: number): Promise<ShiftSummary[]> {
-  return query<ShiftSummary>(
-    `${SHIFT_SUMMARY} where sh.started_at >= now() - make_interval(hours => $1)
-      group by sh.id, u.id order by sh.started_at desc`,
-    [hours]
+  return summaries("sh.started_at >= now() - make_interval(hours => $1)", [hours], "order by s.started_at desc");
+}
+
+// ---------------------------------------------------------------------------
+// Expenses
+// ---------------------------------------------------------------------------
+
+/** Expenses of the given shifts, oldest first, removed ones included. */
+export async function listExpenses(shiftIds: number[]): Promise<ShiftExpense[]> {
+  if (shiftIds.length === 0) return [];
+  return query<ShiftExpense>(
+    `select x.id, x.shift_id, x.user_id, coalesce(nullif(u.full_name, ''), u.username) as user_name,
+            x.at, x.amount, x.note, x.removed_at,
+            coalesce(nullif(r.full_name, ''), r.username) as removed_by_name
+       from shift_expenses x
+       join users u on u.id = x.user_id
+       left join users r on r.id = x.removed_by
+      where x.shift_id = any($1::int[])
+      order by x.at`,
+    [shiftIds]
   );
+}
+
+/** Writes an expense in the worker's open shift. */
+export async function addExpense(userId: number, amount: number, note: string): Promise<void> {
+  const text = note.trim();
+  if (!Number.isFinite(amount) || amount <= 0) throw new UserError("Shkruani shumën e shpenzimit.");
+  if (amount > 1_000_000) throw new UserError("Shuma është shumë e madhe.");
+  if (!text) throw new UserError("Shkruani për çfarë u shpenzua.");
+  if (text.length > 200) throw new UserError("Përshkrimi është shumë i gjatë (deri në 200 shkronja).");
+
+  const shift = await currentShift(userId);
+  if (!shift) throw new UserError("Turni nuk është hapur: dilni dhe hyni sërish.");
+  await query(`insert into shift_expenses (shift_id, user_id, amount, note) values ($1, $2, $3, $4)`, [
+    shift.id,
+    userId,
+    Math.round(amount * 100) / 100,
+    text,
+  ]);
+}
+
+/**
+ * Removes an expense (it stays visible as removed). A worker can remove only
+ * their own, within WORKER_CANCEL_MINUTES, while the shift is open (a typing
+ * mistake); the admin can remove any.
+ */
+export async function removeExpense(expenseId: number, user: { id: number; role: string }): Promise<void> {
+  const rows = await query<{ user_id: number; minutes: number; removed_at: string | null; shift_open: boolean }>(
+    `select x.user_id, extract(epoch from now() - x.at) / 60 as minutes, x.removed_at,
+            sh.ended_at is null as shift_open
+       from shift_expenses x join shifts sh on sh.id = x.shift_id
+      where x.id = $1`,
+    [expenseId]
+  );
+  const expense = rows[0];
+  if (!expense) throw new UserError("Shpenzimi nuk u gjet.");
+  if (expense.removed_at) throw new UserError("Ky shpenzim është fshirë tashmë.");
+  if (user.role !== "admin") {
+    if (expense.user_id !== user.id || !expense.shift_open) {
+      throw new UserError("Këtë shpenzim mund ta fshijë vetëm administratori.");
+    }
+    if (expense.minutes > WORKER_CANCEL_MINUTES) {
+      throw new UserError(`Pas ${WORKER_CANCEL_MINUTES} minutash shpenzimin mund ta fshijë vetëm administratori.`);
+    }
+  }
+  await query(`update shift_expenses set removed_at = now(), removed_by = $2 where id = $1`, [expenseId, user.id]);
 }

@@ -241,6 +241,22 @@ create table if not exists shifts (
 
 create index if not exists shifts_started_idx on shifts(started_at desc);
 
+-- Money taken out of the cash drawer during a shift (supplies, small purchases
+-- for the hotel). A removed expense keeps its row with removed_at/removed_by,
+-- so the owner still sees that it was written and then taken back.
+create table if not exists shift_expenses (
+  id         serial primary key,
+  shift_id   int not null references shifts(id) on delete cascade,
+  user_id    int not null references users(id),
+  at         timestamptz not null default now(),
+  amount     numeric(10,2) not null check (amount > 0),
+  note       text not null,
+  removed_at timestamptz,
+  removed_by int references users(id)
+);
+
+create index if not exists shift_expenses_shift_idx on shift_expenses(shift_id);
+
 
 -- =============================================================================
 -- Functions
