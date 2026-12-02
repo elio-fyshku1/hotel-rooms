@@ -4,8 +4,9 @@
  *
  * Opening and closing happen at login and logout. The takings of a shift are
  * worked out from the payment events of that worker between the start and
- * the end of the shift; payments of stays that were later cancelled don't
- * count (the money went back to the guest). Expenses are written by the
+ * the end of the shift, unless the admin moved a payment to another shift
+ * (the money was taken by another worker); payments of stays that were later
+ * cancelled don't count (the money went back to the guest). Expenses are written by the
  * worker during the shift (supplies, small purchases). Admins don't have shifts.
  */
 import { query } from "./db";
@@ -35,6 +36,9 @@ export interface ShiftPayment {
   package_name: string;
   check_in: string;
   stay_status: "open" | "closed" | "cancelled"; // cancelled: the money went back, it doesn't count
+  recorded_by: string;          // the account it was recorded with
+  moved_by_name: string | null; // set when the admin moved it to this shift
+  moved_at: string | null;
 }
 
 export interface ShiftExpense {
@@ -50,6 +54,15 @@ export interface ShiftExpense {
 }
 
 // One row per shift with its cash, used by every query below
+/**
+ * SQL condition: payment event `e` counts for shift `sh`. Either the admin moved
+ * it to that shift, or it was recorded by that shift's worker during the shift.
+ */
+export function paymentInShift(e: string, sh: string): string {
+  return `${e}.kind = 'payment' and (${e}.moved_to_shift = ${sh}.id or (${e}.moved_to_shift is null
+          and ${e}.user_id = ${sh}.user_id and ${e}.at >= ${sh}.started_at and ${e}.at < coalesce(${sh}.ended_at, now())))`;
+}
+
 const SHIFT_SUMMARY = `
   select sh.id,
          coalesce(nullif(u.full_name, ''), u.username) as user_name,
@@ -62,9 +75,7 @@ const SHIFT_SUMMARY = `
            where x.shift_id = sh.id and x.removed_at is null)::int as expense_count
     from shifts sh
     join users u on u.id = sh.user_id
-    left join stay_events e
-           on e.kind = 'payment' and e.user_id = sh.user_id
-          and e.at >= sh.started_at and e.at < coalesce(sh.ended_at, now())
+    left join stay_events e on ${paymentInShift("e", "sh")}
     left join stays st on st.id = e.stay_id`;
 
 /** Shift summaries matching `where` (on sh), with what should be in the drawer. */
@@ -174,16 +185,34 @@ export async function listPayments(shiftIds: number[]): Promise<ShiftPayment[]> 
   if (shiftIds.length === 0) return [];
   return query<ShiftPayment>(
     `select sh.id as shift_id, e.id, e.at, e.amount, r.number as room, st.package_name,
-            st.check_in, st.status as stay_status
+            st.check_in, st.status as stay_status,
+            coalesce(nullif(ru.full_name, ''), ru.username) as recorded_by,
+            coalesce(nullif(mu.full_name, ''), mu.username) as moved_by_name, e.moved_at
        from shifts sh
-       join stay_events e on e.kind = 'payment' and e.user_id = sh.user_id
-                         and e.at >= sh.started_at and e.at < coalesce(sh.ended_at, now())
+       join stay_events e on ${paymentInShift("e", "sh")}
        join stays st on st.id = e.stay_id
        join rooms r on r.id = st.room_id
+       join users ru on ru.id = e.user_id
+       left join users mu on mu.id = e.moved_by
       where sh.id = any($1::int[])
       order by e.at`,
     [shiftIds]
   );
+}
+
+/**
+ * Admin only: counts a payment for another shift (the money was taken by
+ * that shift's worker). Both shifts' takings change; who moved it and when is kept.
+ */
+export async function movePayment(paymentId: number, toShiftId: number, adminId: number): Promise<void> {
+  const target = await query(`select 1 from shifts where id = $1`, [toShiftId]);
+  if (target.length === 0) throw new UserError("Turni nuk u gjet.");
+  const moved = await query(
+    `update stay_events set moved_to_shift = $2, moved_by = $3, moved_at = now()
+      where id = $1 and kind = 'payment' returning id`,
+    [paymentId, toShiftId, adminId]
+  );
+  if (moved.length === 0) throw new UserError("Pagesa nuk u gjet.");
 }
 
 // ---------------------------------------------------------------------------

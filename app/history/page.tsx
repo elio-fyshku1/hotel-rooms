@@ -9,6 +9,7 @@ import { getHistory, HistoryRow, HISTORY_HOURS } from "@/lib/history";
 import { listExpenses, listPayments, recentShifts } from "@/lib/shifts";
 import { formatDateTime, formatDuration, formatMoney, formatTime } from "@/lib/format";
 import NavBar from "@/components/NavBar";
+import ShiftReportButton from "@/components/history/ShiftReportButton";
 
 const STATUS_LABELS: Record<HistoryRow["status"], string> = {
   open: "brenda",
@@ -17,7 +18,7 @@ const STATUS_LABELS: Record<HistoryRow["status"], string> = {
 };
 
 interface HistoryPageProps {
-  searchParams: Promise<{ from?: string; to?: string; room?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; room?: string; shift?: string }>;
 }
 
 /** Reads the filter from the URL, loads the stays and works out the totals. */
@@ -45,9 +46,16 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   ).map((r) => r.number);
   const room = roomNumbers.includes(params.room ?? "") ? (params.room as string) : "";
 
-  const rows = await getHistory(from, to, room || undefined);
   // Shifts of the same period the search allows (to check each worker's cash)
   const shifts = await recentShifts(HISTORY_HOURS);
+  // Shift filter: one of those shifts, anything else means no filter
+  const shiftFilter = shifts.find((shift) => String(shift.id) === params.shift) ?? null;
+  const rows = await getHistory(from, to, room || undefined, shiftFilter?.id);
+  /** "3 · 01.12, 22:37 – 02.12, 09:22" */
+  const shiftLabel = (shift: (typeof shifts)[number]) =>
+    `${shift.user_name} · ${formatDateTime(shift.started_at, settings.timezone)} – ${
+      shift.ended_at ? formatDateTime(shift.ended_at, settings.timezone) : "në turn"
+    }`;
   const expenses = await listExpenses(shifts.map((shift) => shift.id));
   const payments = await listPayments(shifts.map((shift) => shift.id));
   // Shortcut for amounts in the hotel currency
@@ -72,7 +80,12 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
     perWorker.set(name, { count: current.count + 1, total: current.total + row.total });
   }
 
-  const csvQuery = new URLSearchParams({ from, to, ...(room ? { room } : {}) }).toString();
+  const csvQuery = new URLSearchParams({
+    from,
+    to,
+    ...(room ? { room } : {}),
+    ...(shiftFilter ? { shift: String(shiftFilter.id) } : {}),
+  }).toString();
 
   return (
     <>
@@ -95,6 +108,17 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               {roomNumbers.map((number) => (
                 <option key={number} value={number}>
                   {number}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ width: 280 }}>
+            <label htmlFor="shift">Turni</label>
+            <select id="shift" name="shift" defaultValue={shiftFilter ? String(shiftFilter.id) : ""}>
+              <option value="">Të gjithë (sipas datave)</option>
+              {shifts.map((shift) => (
+                <option key={shift.id} value={shift.id}>
+                  {shiftLabel(shift)}
                 </option>
               ))}
             </select>
@@ -145,8 +169,16 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
         {/* Stay list */}
         <div className="card table-wrap" style={{ marginBottom: 12 }}>
           <h3 style={{ marginTop: 0 }}>
-            Qëndrimet{room ? ` · dhoma ${room}` : ""} ({rows.length})
+            Qëndrimet{room ? ` · dhoma ${room}` : ""}
+            {shiftFilter ? ` · turni ${shiftLabel(shiftFilter)}` : ""} ({rows.length})
           </h3>
+          {shiftFilter && (
+            <p className="small" style={{ marginTop: -6 }}>
+              Xhiro e turnit <b>{money(shiftFilter.cash)}</b> ({shiftFilter.payments} pagesa) · Shpenzime{" "}
+              {money(shiftFilter.expenses)} · Në arkë <b>{money(shiftFilter.in_drawer)}</b>
+              <span className="muted"> · qëndrimet e paguara në këtë turn ose të regjistruara nga ky turn</span>
+            </p>
+          )}
           <table>
             <thead>
               <tr>
@@ -206,6 +238,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                   <th className="text-right">Pagesa</th>
                   <th className="text-right">Shpenzime</th>
                   <th className="text-right">Në arkë</th>
+                  {user.role === "admin" && <th />}
                 </tr>
               </thead>
               <tbody>
@@ -226,17 +259,23 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                       <td className="text-right">
                         <strong>{money(shift.in_drawer)}</strong>
                       </td>
+                      {user.role === "admin" && (
+                        <td className="text-right">
+                          <ShiftReportButton shift={shift} currency={settings.currency} timezone={settings.timezone} />
+                        </td>
+                      )}
                     </tr>,
                     // Under the shift: each payment (tap to open) and what was spent (removed ones crossed out)
                     (shiftPayments.length > 0 || shiftExpenses.length > 0) && (
                       <tr key={`${shift.id}-details`} className="expense-detail">
-                        <td colSpan={7} className="small muted">
+                        <td colSpan={8} className="small muted">
                           {shiftPayments.length > 0 && (
                             <details>
                               <summary style={{ cursor: "pointer" }}>Pagesat ({shift.payments})</summary>
                               <div style={{ margin: "4px 0 6px" }}>
                                 {shiftPayments.map((payment, index) => {
-                                  const text = `${formatTime(payment.at, settings.timezone)} Dhoma ${payment.room} ${payment.package_name} ${money(payment.amount)}`;
+                                  const moved = payment.moved_at ? ` (kaluar nga ${payment.recorded_by})` : "";
+                                  const text = `${formatTime(payment.at, settings.timezone)} Dhoma ${payment.room} ${payment.package_name} ${money(payment.amount)}${moved}`;
                                   return (
                                     <span key={payment.id}>
                                       {index > 0 && " · "}

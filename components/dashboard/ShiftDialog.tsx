@@ -8,11 +8,14 @@
  * 10 minutes, in case of a typing mistake. The admin sees the same report for
  * the shift running now and can remove any expense. Removed expenses stay in
  * the list, crossed out, with who removed them.
+ *
+ * The admin can move a payment to another shift when that shift's worker took
+ * the money (e.g. it was recorded under the previous worker's account).
  */
 import { useCallback, useEffect, useState } from "react";
 import { WORKER_CANCEL_MINUTES } from "@/lib/types";
 import type { ShiftExpense, ShiftPayment, ShiftSummary } from "@/lib/shifts";
-import { formatMoney, formatTime } from "@/lib/format";
+import { formatDateTime, formatMoney, formatTime } from "@/lib/format";
 import { sendJson } from "@/components/apiClient";
 
 interface ShiftDialogProps {
@@ -28,6 +31,7 @@ interface ShiftDialogProps {
 export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, onClose, onChanged }: ShiftDialogProps) {
   const [expenses, setExpenses] = useState<ShiftExpense[]>([]);
   const [payments, setPayments] = useState<ShiftPayment[]>([]);
+  const [otherShifts, setOtherShifts] = useState<ShiftSummary[]>([]); // admin: where a payment can go
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,6 +45,7 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
     const report = await response.json();
     setPayments(report.payments);
     setExpenses(report.expenses);
+    setOtherShifts(report.shifts ?? []);
   }, [shift.id]);
 
   // Load on open, and again when the totals change (a new payment on the board)
@@ -58,11 +63,11 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
   }, [onClose]);
 
   /** Sends a change, then reloads the list and the board. */
-  async function change(body: unknown, method: "POST" | "DELETE") {
+  async function change(body: unknown, method: "POST" | "DELETE", url = "/api/shift/expenses") {
     setBusy(true);
     setError("");
     try {
-      await sendJson("/api/shift/expenses", body, method);
+      await sendJson(url, body, method);
       await loadReport();
       onChanged();
       return true;
@@ -80,6 +85,20 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
       setAmount("");
       setNote("");
     }
+  }
+
+  /** Label of a shift in the "move to" list: "3 · 01.12, 22:37 – 02.12, 09:22". */
+  function shiftLabel(other: ShiftSummary): string {
+    const end = other.ended_at ? formatDateTime(other.ended_at, timezone) : "në turn";
+    return `${other.user_name} · ${formatDateTime(other.started_at, timezone)} – ${end}`;
+  }
+
+  /** Admin: counts the payment for the chosen shift, after a confirmation. */
+  async function movePayment(payment: ShiftPayment, toShiftId: number) {
+    const target = otherShifts.find((other) => other.id === toShiftId);
+    if (!target) return;
+    const question = `Ta kaloj pagesën ${money(payment.amount)} (dhoma ${payment.room}) te turni ${shiftLabel(target)}?`;
+    if (window.confirm(question)) await change({ paymentId: payment.id, shiftId: toShiftId }, "POST", "/api/shift/payments");
   }
 
   /** Minutes the worker still has to remove their own expense (0 = no longer). */
@@ -165,9 +184,34 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
                 {new Date(payment.check_in) < new Date(shift.started_at) && (
                   <span className="muted small"> · hyrja {formatTime(payment.check_in, timezone)}</span>
                 )}
+                {/* Recorded under another account and moved here by the admin */}
+                {payment.moved_at && (
+                  <span className="muted small">
+                    {" "}
+                    · regjistruar nga {payment.recorded_by}, kaluar këtu nga {payment.moved_by_name} në{" "}
+                    {formatDateTime(payment.moved_at, timezone)}
+                  </span>
+                )}
               </span>
               <span className="expense-amount">{money(payment.amount)}</span>
-              <span />
+              {isAdmin && otherShifts.length > 0 && payment.stay_status !== "cancelled" ? (
+                <select
+                  className="move-select"
+                  aria-label="Kalo pagesën te një turn tjetër"
+                  value=""
+                  disabled={busy}
+                  onChange={(event) => movePayment(payment, Number(event.target.value))}
+                >
+                  <option value="">Kalo te…</option>
+                  {otherShifts.map((other) => (
+                    <option key={other.id} value={other.id}>
+                      {shiftLabel(other)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span />
+              )}
             </div>
           ))}
         </div>

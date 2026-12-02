@@ -159,7 +159,11 @@ everything and creates the tables.
   expenses stay visible, crossed out, with who removed them.
 - The logout email to the owner includes the shift's takings with each payment, the expenses and cash in the drawer.
 - A payment counts for whoever records it: a guest checked in under another worker's account (before
-  logging in) counts for that worker's shift.
+  logging in) counts for that worker's shift. When the money was taken by another shift, the admin opens
+  **Historiku → Turnet → Raporti** of the shift it was recorded in and moves the payment with **"Kalo te…"**:
+  both shifts' takings change, and the payment shows who recorded it and who moved it, when.
+- **Historiku → Turni** (search): pick a shift to list its stays, those paid in it and those its worker
+  checked in, with the shift's takings, expenses and cash in the drawer (the dates are not used then).
   **Historiku → Turnet** lists the shifts of the last 72 hours with **Xhiro, Shpenzime, Në arkë** and the
   payments (tap "Pagesat") and expenses under each shift, to compare with the money handed over.
 - The cash is worked out from the payments each worker recorded, so it always matches the stays.

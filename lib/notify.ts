@@ -130,7 +130,11 @@ export function alertLogin(alert: LoginAlert): void {
             `Xhiro:     ${formatMoney(alert.shift.cash, mail.currency)} (${alert.shift.payments} pagesa)`,
             ...(alert.payments ?? [])
               .filter((payment) => payment.stay_status !== "cancelled")
-              .map((payment) => `  - ${hotelTime(mail.timezone, payment.at).slice(-5)}  Dhoma ${payment.room}, ${payment.package_name}: ${formatMoney(payment.amount, mail.currency)}`),
+              .map(
+                (payment) =>
+                  `  - ${hotelTime(mail.timezone, payment.at).slice(-5)}  Dhoma ${payment.room}, ${payment.package_name}: ${formatMoney(payment.amount, mail.currency)}` +
+                  (payment.moved_at ? ` (regjistruar nga ${payment.recorded_by})` : "")
+              ),
             `Shpenzime: ${formatMoney(alert.shift.expenses, mail.currency)}`,
             ...(alert.expenses ?? [])
               .filter((expense) => !expense.removed_at)

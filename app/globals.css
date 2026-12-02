@@ -263,6 +263,7 @@ button.stat:hover { filter: brightness(1.2); }
 
 .modal {
   width: 100%;
+  text-align: left; /* also when opened from a right-aligned table cell (History) */
   max-width: 480px;
   max-height: 92vh;
   overflow-y: auto;
@@ -291,6 +292,7 @@ button.stat:hover { filter: brightness(1.2); }
   padding: 8px 10px; background: var(--panel-2); border-radius: 10px; font-size: 15px; }
 .expense-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
 .expense-row.removed .expense-text, .expense-row.removed .expense-amount { text-decoration: line-through; opacity: 0.6; }
+.move-select { width: 110px; padding: 6px 8px; font-size: 13px; }
 @media (max-width: 520px) { .shift-totals { grid-template-columns: 1fr; } }
 
 .details { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 15px; }

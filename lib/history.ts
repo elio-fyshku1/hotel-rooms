@@ -2,6 +2,7 @@
  * Stay history for the History page and the CSV export.
  */
 import { query } from "./db";
+import { paymentInShift } from "./shifts";
 import type { StayStatus, StayType, Timestamp } from "./types";
 
 /**
@@ -33,13 +34,15 @@ export interface HistoryRow {
 /**
  * Stays whose check-in date (in the hotel's timezone) is between `from` and
  * `to`, both inclusive, newest first. Optionally only one room.
+ * With `shiftId`, the dates are not used: the stays of that shift instead,
+ * those with a payment that counts for it and those its worker checked in.
  * Never older than HISTORY_HOURS, whatever dates are asked for.
  *
  * `minutes` is the length of the stay so far for open stays.
  * `total` is 0 for cancelled stays so they don't count as revenue.
  * `due` is what the guest still owes (0 when fully paid or cancelled).
  */
-export async function getHistory(from: string, to: string, room?: string): Promise<HistoryRow[]> {
+export async function getHistory(from: string, to: string, room?: string, shiftId?: number): Promise<HistoryRow[]> {
   return query<HistoryRow>(
     `select s.id,
             r.number as room,
@@ -64,10 +67,18 @@ export async function getHistory(from: string, to: string, room?: string): Promi
        join settings st on st.id = 1
        left join users user_in  on user_in.id  = s.checked_in_by
        left join users user_out on user_out.id = s.checked_out_by
-      where (s.check_in at time zone st.timezone)::date between $1::date and $2::date
+      where (case when $5::int is null
+                  then (s.check_in at time zone st.timezone)::date between $1::date and $2::date
+                  else exists (
+                    select 1 from shifts sh
+                     where sh.id = $5
+                       and (exists (select 1 from stay_events e where e.stay_id = s.id and ${paymentInShift("e", "sh")})
+                            or (s.checked_in_by = sh.user_id and s.check_in >= sh.started_at
+                                and s.check_in < coalesce(sh.ended_at, now()))))
+             end)
         and ($3::text is null or r.number = $3)
         and s.check_in >= now() - make_interval(hours => $4)
       order by s.check_in desc`,
-    [from, to, room || null, HISTORY_HOURS]
+    [from, to, room || null, HISTORY_HOURS, shiftId ?? null]
   );
 }

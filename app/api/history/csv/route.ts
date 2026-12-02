@@ -1,5 +1,5 @@
 /**
- * GET /api/history/csv?from=YYYY-MM-DD&to=YYYY-MM-DD&room=101
+ * GET /api/history/csv?from=YYYY-MM-DD&to=YYYY-MM-DD&room=101&shift=12
  * Downloads the stays of a period as a CSV file (opens in Excel). Admins only.
  */
 import { NextResponse } from "next/server";
@@ -34,7 +34,7 @@ export const GET = withErrorHandling(async (request: Request) => {
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: tz });
   const from = params.get("from") || today;
   const to = params.get("to") || from;
-  const rows = await getHistory(from, to, params.get("room") || undefined);
+  const rows = await getHistory(from, to, params.get("room") || undefined, Number(params.get("shift")) || undefined);
 
   // One line per stay
 

@@ -257,6 +257,13 @@ create table if not exists shift_expenses (
 
 create index if not exists shift_expenses_shift_idx on shift_expenses(shift_id);
 
+-- A payment counts for the shift of the worker who recorded it. When the money
+-- was actually taken by another shift (e.g. recorded under the previous
+-- worker's account), the admin moves it: moved_to_shift overrides that.
+alter table stay_events add column if not exists moved_to_shift int references shifts(id) on delete set null;
+alter table stay_events add column if not exists moved_by int references users(id);
+alter table stay_events add column if not exists moved_at timestamptz;
+
 
 -- =============================================================================
 -- Functions
