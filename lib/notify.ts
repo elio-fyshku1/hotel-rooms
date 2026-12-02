@@ -9,7 +9,7 @@
 import nodemailer from "nodemailer";
 import { query } from "./db";
 import { formatMoney } from "./format";
-import type { ShiftExpense, ShiftSummary } from "./shifts";
+import type { ShiftExpense, ShiftPayment, ShiftSummary } from "./shifts";
 
 /** Mail settings from the settings row (server side only: holds the password). */
 interface MailSettings {
@@ -96,6 +96,7 @@ export interface LoginAlert {
   fromHotel: boolean;
   shift?: ShiftSummary | null;           // logout: the shift that ended; login: the shift that continues
   expenses?: ShiftExpense[];             // logout: what was spent in that shift
+  payments?: ShiftPayment[];             // logout: the payments that make up the takings
 }
 
 // Subject and first line of each alert
@@ -127,6 +128,9 @@ export function alertLogin(alert: LoginAlert): void {
               ? [`Vazhdon turnin e nisur në ${hotelTime(mail.timezone, alert.shift.started_at)}.`]
               : []),
             `Xhiro:     ${formatMoney(alert.shift.cash, mail.currency)} (${alert.shift.payments} pagesa)`,
+            ...(alert.payments ?? [])
+              .filter((payment) => payment.stay_status !== "cancelled")
+              .map((payment) => `  - ${hotelTime(mail.timezone, payment.at).slice(-5)}  Dhoma ${payment.room}, ${payment.package_name}: ${formatMoney(payment.amount, mail.currency)}`),
             `Shpenzime: ${formatMoney(alert.shift.expenses, mail.currency)}`,
             ...(alert.expenses ?? [])
               .filter((expense) => !expense.removed_at)

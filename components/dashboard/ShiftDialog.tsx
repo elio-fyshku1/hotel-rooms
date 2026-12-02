@@ -1,6 +1,7 @@
 "use client";
 /**
- * Shift report: takings, expenses and what should be in the cash drawer.
+ * Shift report: takings, expenses and what should be in the cash drawer,
+ * with every payment that makes up the takings (time, room, package, amount).
  *
  * The worker on shift writes here every expense paid from the drawer
  * (supplies, small purchases for the hotel) and can remove their own within
@@ -10,7 +11,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { WORKER_CANCEL_MINUTES } from "@/lib/types";
-import type { ShiftExpense, ShiftSummary } from "@/lib/shifts";
+import type { ShiftExpense, ShiftPayment, ShiftSummary } from "@/lib/shifts";
 import { formatMoney, formatTime } from "@/lib/format";
 import { sendJson } from "@/components/apiClient";
 
@@ -26,21 +27,26 @@ interface ShiftDialogProps {
 
 export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, onClose, onChanged }: ShiftDialogProps) {
   const [expenses, setExpenses] = useState<ShiftExpense[]>([]);
+  const [payments, setPayments] = useState<ShiftPayment[]>([]);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const money = (value: number) => formatMoney(value, currency);
 
-  /** Loads the shift's expenses. */
-  const loadExpenses = useCallback(async () => {
-    const response = await fetch(`/api/shift/expenses?shift=${shift.id}`, { cache: "no-store" });
-    if (response.ok) setExpenses((await response.json()).expenses);
+  /** Loads the shift's payments and expenses. */
+  const loadReport = useCallback(async () => {
+    const response = await fetch(`/api/shift/report?shift=${shift.id}`, { cache: "no-store" });
+    if (!response.ok) return;
+    const report = await response.json();
+    setPayments(report.payments);
+    setExpenses(report.expenses);
   }, [shift.id]);
 
+  // Load on open, and again when the totals change (a new payment on the board)
   useEffect(() => {
-    loadExpenses();
-  }, [loadExpenses]);
+    loadReport();
+  }, [loadReport, shift.cash, shift.payments]);
 
   // Esc closes the dialog
   useEffect(() => {
@@ -57,7 +63,7 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
     setError("");
     try {
       await sendJson("/api/shift/expenses", body, method);
-      await loadExpenses();
+      await loadReport();
       onChanged();
       return true;
     } catch (err) {
@@ -99,7 +105,9 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
           </div>
           <div>
             <div className="muted small">Shpenzime</div>
-            <div className="shift-amount text-red">− {money(shift.expenses)}</div>
+            <div className={`shift-amount${shift.expenses > 0 ? " text-red" : ""}`}>
+              {shift.expenses > 0 ? `− ${money(shift.expenses)}` : money(0)}
+            </div>
             <div className="muted small">{shift.expense_count === 1 ? "1 shpenzim" : `${shift.expense_count} shpenzime`}</div>
           </div>
           <div className="in-drawer">
@@ -141,6 +149,28 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
           </form>
         )}
         {error && <p className="text-red small">{error}</p>}
+
+        <h3 style={{ marginBottom: 6 }}>Pagesat ({shift.payments})</h3>
+        {payments.length === 0 && <p className="muted small">Nuk ka pagesa në këtë turn.</p>}
+        <div className="expense-list">
+          {payments.map((payment) => (
+            <div key={payment.id} className={`expense-row${payment.stay_status === "cancelled" ? " removed" : ""}`}>
+              <span className="muted">{formatTime(payment.at, timezone)}</span>
+              <span className="expense-note">
+                <span className="expense-text">
+                  Dhoma {payment.room} · {payment.package_name}
+                </span>
+                {payment.stay_status === "cancelled" && <span className="muted small"> (anuluar, nuk numërohet)</span>}
+                {/* A stay that started before this shift (paid later, e.g. at check-out) */}
+                {new Date(payment.check_in) < new Date(shift.started_at) && (
+                  <span className="muted small"> · hyrja {formatTime(payment.check_in, timezone)}</span>
+                )}
+              </span>
+              <span className="expense-amount">{money(payment.amount)}</span>
+              <span />
+            </div>
+          ))}
+        </div>
 
         <h3 style={{ marginBottom: 6 }}>Shpenzimet</h3>
         {expenses.length === 0 && <p className="muted small">Nuk ka shpenzime në këtë turn.</p>}

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/stays";
 import { query } from "@/lib/db";
 import { getHistory, HistoryRow, HISTORY_HOURS } from "@/lib/history";
-import { listExpenses, recentShifts } from "@/lib/shifts";
+import { listExpenses, listPayments, recentShifts } from "@/lib/shifts";
 import { formatDateTime, formatDuration, formatMoney, formatTime } from "@/lib/format";
 import NavBar from "@/components/NavBar";
 
@@ -49,6 +49,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   // Shifts of the same period the search allows (to check each worker's cash)
   const shifts = await recentShifts(HISTORY_HOURS);
   const expenses = await listExpenses(shifts.map((shift) => shift.id));
+  const payments = await listPayments(shifts.map((shift) => shift.id));
   // Shortcut for amounts in the hotel currency
   const money = (amount: number) => formatMoney(amount, settings.currency);
 
@@ -210,6 +211,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               <tbody>
                 {shifts.map((shift) => {
                   const shiftExpenses = expenses.filter((expense) => expense.shift_id === shift.id);
+                  const shiftPayments = payments.filter((payment) => payment.shift_id === shift.id);
                   return [
                     <tr key={shift.id}>
                       <td>{shift.user_name}</td>
@@ -225,11 +227,27 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                         <strong>{money(shift.in_drawer)}</strong>
                       </td>
                     </tr>,
-                    // What was spent, under the shift (removed ones crossed out)
-                    shiftExpenses.length > 0 && (
-                      <tr key={`${shift.id}-expenses`} className="expense-detail">
+                    // Under the shift: each payment (tap to open) and what was spent (removed ones crossed out)
+                    (shiftPayments.length > 0 || shiftExpenses.length > 0) && (
+                      <tr key={`${shift.id}-details`} className="expense-detail">
                         <td colSpan={7} className="small muted">
-                          Shpenzime:{" "}
+                          {shiftPayments.length > 0 && (
+                            <details>
+                              <summary style={{ cursor: "pointer" }}>Pagesat ({shift.payments})</summary>
+                              <div style={{ margin: "4px 0 6px" }}>
+                                {shiftPayments.map((payment, index) => {
+                                  const text = `${formatTime(payment.at, settings.timezone)} Dhoma ${payment.room} ${payment.package_name} ${money(payment.amount)}`;
+                                  return (
+                                    <span key={payment.id}>
+                                      {index > 0 && " · "}
+                                      {payment.stay_status === "cancelled" ? <s title="Anuluar, nuk numërohet">{text}</s> : text}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </details>
+                          )}
+                          {shiftExpenses.length > 0 && "Shpenzime: "}
                           {shiftExpenses.map((expense, index) => (
                             <span key={expense.id}>
                               {index > 0 && " · "}

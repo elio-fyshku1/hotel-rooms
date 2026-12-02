@@ -153,12 +153,15 @@ everything and creates the tables.
   shift). The rooms themselves don't change between shifts. The admin sees the same for the shift
   running now.
 - **Expenses** (supplies, small purchases paid from the drawer): the worker taps **+ Shpenzim**, writes
-  the amount and what it was for. Tapping the totals opens the **shift report** with the list. A worker
+  the amount and what it was for. Tapping the totals opens the **shift report**: every payment of the
+  shift (time, room, package, amount) and every expense. A worker
   can remove their own expense within 10 minutes (a typing mistake); after that only the admin. Removed
   expenses stay visible, crossed out, with who removed them.
-- The logout email to the owner includes the shift's takings, expenses (each one) and cash in the drawer.
+- The logout email to the owner includes the shift's takings with each payment, the expenses and cash in the drawer.
+- A payment counts for whoever records it: a guest checked in under another worker's account (before
+  logging in) counts for that worker's shift.
   **Historiku → Turnet** lists the shifts of the last 72 hours with **Xhiro, Shpenzime, Në arkë** and the
-  expenses under each shift, to compare with the money handed over.
+  payments (tap "Pagesat") and expenses under each shift, to compare with the money handed over.
 - The cash is worked out from the payments each worker recorded, so it always matches the stays.
 
 ## Security (Administrimi)

@@ -25,6 +25,18 @@ export interface ShiftSummary {
   in_drawer: number;   // cash - expenses: what should be in the drawer
 }
 
+/** One payment taken in a shift, with the stay it was for. */
+export interface ShiftPayment {
+  id: number;
+  shift_id: number;
+  at: string;
+  amount: number;
+  room: string;
+  package_name: string;
+  check_in: string;
+  stay_status: "open" | "closed" | "cancelled"; // cancelled: the money went back, it doesn't count
+}
+
 export interface ShiftExpense {
   id: number;
   shift_id: number;
@@ -152,6 +164,26 @@ export async function runningShift(): Promise<ShiftSummary | null> {
 /** Shifts started in the last `hours` hours, newest first (History page). */
 export async function recentShifts(hours: number): Promise<ShiftSummary[]> {
   return summaries("sh.started_at >= now() - make_interval(hours => $1)", [hours], "order by s.started_at desc");
+}
+
+/**
+ * The payments that make up the takings of the given shifts, oldest first:
+ * the same ones SHIFT_SUMMARY adds up (cancelled stays are listed too, marked).
+ */
+export async function listPayments(shiftIds: number[]): Promise<ShiftPayment[]> {
+  if (shiftIds.length === 0) return [];
+  return query<ShiftPayment>(
+    `select sh.id as shift_id, e.id, e.at, e.amount, r.number as room, st.package_name,
+            st.check_in, st.status as stay_status
+       from shifts sh
+       join stay_events e on e.kind = 'payment' and e.user_id = sh.user_id
+                         and e.at >= sh.started_at and e.at < coalesce(sh.ended_at, now())
+       join stays st on st.id = e.stay_id
+       join rooms r on r.id = st.room_id
+      where sh.id = any($1::int[])
+      order by e.at`,
+    [shiftIds]
+  );
 }
 
 // ---------------------------------------------------------------------------
