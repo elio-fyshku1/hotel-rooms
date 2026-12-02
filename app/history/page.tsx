@@ -4,6 +4,7 @@
  */
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/stays";
+import { query } from "@/lib/db";
 import { getHistory, HistoryRow, HISTORY_HOURS } from "@/lib/history";
 import { listExpenses, recentShifts } from "@/lib/shifts";
 import { formatDateTime, formatDuration, formatMoney, formatTime } from "@/lib/format";
@@ -35,7 +36,14 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   const clamp = (date: string) => (date < firstDay ? firstDay : date > today ? today : date);
   const from = clamp(params.from || today);
   const to = clamp(params.to || from);
-  const room = params.room || "";
+  // Room filter: a room number from the list, anything else means all rooms
+  const roomNumbers = (
+    await query<{ number: string }>(
+      `select number from rooms where active
+        order by nullif(regexp_replace(number, '\\D', '', 'g'), '')::bigint nulls last, number`
+    )
+  ).map((r) => r.number);
+  const room = roomNumbers.includes(params.room ?? "") ? (params.room as string) : "";
 
   const rows = await getHistory(from, to, room || undefined);
   // Shifts of the same period the search allows (to check each worker's cash)
@@ -81,7 +89,14 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           </div>
           <div style={{ width: 120 }}>
             <label htmlFor="room">Dhoma</label>
-            <input id="room" name="room" defaultValue={room} placeholder="të gjitha" />
+            <select id="room" name="room" defaultValue={room}>
+              <option value="">Të gjitha</option>
+              {roomNumbers.map((number) => (
+                <option key={number} value={number}>
+                  {number}
+                </option>
+              ))}
+            </select>
           </div>
           <button className="btn blue">Shfaq</button>
           <span className="spacer" />
