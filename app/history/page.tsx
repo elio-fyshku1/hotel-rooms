@@ -141,6 +141,56 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           </div>
         </div>
 
+        {/* Stay list */}
+        <div className="card table-wrap" style={{ marginBottom: 12 }}>
+          <h3 style={{ marginTop: 0 }}>
+            Qëndrimet{room ? ` · dhoma ${room}` : ""} ({rows.length})
+          </h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Dhoma</th>
+                <th>Paketa</th>
+                <th>Hyrja</th>
+                <th>Dalja</th>
+                <th>Kohëzgjatja</th>
+                <th>Çmimi</th>
+                <th>Shtesë</th>
+                <th>Totali</th>
+                <th>Pagesa</th>
+                <th>Statusi</th>
+                <th>Punëtori</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className={row.status === "cancelled" ? "faded" : ""}>
+                  <td><b>{row.room}</b></td>
+                  <td><span className={`badge ${row.stay_type}`}>{row.package_name}</span></td>
+                  <td>{formatDateTime(row.check_in, settings.timezone)}</td>
+                  <td>{formatDateTime(row.check_out, settings.timezone)}</td>
+                  <td>{formatDuration(row.minutes)}</td>
+                  <td>{formatMoney(row.base_price, row.currency)}</td>
+                  <td>{row.extra_charge > 0 ? formatMoney(row.extra_charge, row.currency) : "-"}</td>
+                  <td><b>{formatMoney(row.total, row.currency)}</b></td>
+                  <td className={row.due > 0 ? "text-red" : ""}>
+                    {row.status === "cancelled" ? "-" : row.due > 0 ? `Pa paguar ${formatMoney(row.due, row.currency)}` : "Paguar"}
+                  </td>
+                  <td><span className={`badge ${row.status}`}>{STATUS_LABELS[row.status]}</span></td>
+                  <td className="small">
+                    {row.checked_in_by}
+                    {row.checked_out_by && row.checked_out_by !== row.checked_in_by && ` / ${row.checked_out_by}`}
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={11} className="muted">Nuk ka qëndrime në këtë periudhë.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
         {/* Shifts: from login to logout, with the money each worker took */}
         {shifts.length > 0 && (
           <div className="card table-wrap" style={{ marginBottom: 12 }}>
@@ -202,53 +252,6 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           </div>
         )}
 
-        {/* Stay list */}
-        <div className="card table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Dhoma</th>
-                <th>Paketa</th>
-                <th>Hyrja</th>
-                <th>Dalja</th>
-                <th>Kohëzgjatja</th>
-                <th>Çmimi</th>
-                <th>Shtesë</th>
-                <th>Totali</th>
-                <th>Pagesa</th>
-                <th>Statusi</th>
-                <th>Punëtori</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className={row.status === "cancelled" ? "faded" : ""}>
-                  <td><b>{row.room}</b></td>
-                  <td><span className={`badge ${row.stay_type}`}>{row.package_name}</span></td>
-                  <td>{formatDateTime(row.check_in, settings.timezone)}</td>
-                  <td>{formatDateTime(row.check_out, settings.timezone)}</td>
-                  <td>{formatDuration(row.minutes)}</td>
-                  <td>{formatMoney(row.base_price, row.currency)}</td>
-                  <td>{row.extra_charge > 0 ? formatMoney(row.extra_charge, row.currency) : "-"}</td>
-                  <td><b>{formatMoney(row.total, row.currency)}</b></td>
-                  <td className={row.due > 0 ? "text-red" : ""}>
-                    {row.status === "cancelled" ? "-" : row.due > 0 ? `Pa paguar ${formatMoney(row.due, row.currency)}` : "Paguar"}
-                  </td>
-                  <td><span className={`badge ${row.status}`}>{STATUS_LABELS[row.status]}</span></td>
-                  <td className="small">
-                    {row.checked_in_by}
-                    {row.checked_out_by && row.checked_out_by !== row.checked_in_by && ` / ${row.checked_out_by}`}
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={11} className="muted">Nuk ka qëndrime në këtë periudhë.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
     </>
   );
