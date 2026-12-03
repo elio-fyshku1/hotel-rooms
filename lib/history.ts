@@ -29,6 +29,10 @@ export interface HistoryRow {
   currency: string;
   checked_in_by: string;
   checked_out_by: string | null;
+  // Only with the shift filter: what of this stay was paid in that shift, and
+  // who took the rest (another shift's worker), if anyone.
+  paid_in_shift: number | null;
+  paid_elsewhere: string | null;
 }
 
 /**
@@ -61,7 +65,18 @@ export async function getHistory(from: string, to: string, room?: string, shiftI
                  else greatest(s.base_price + s.extra_charge - s.paid_amount, 0) end as due,
             s.currency,
             coalesce(nullif(user_in.full_name, ''), user_in.username)   as checked_in_by,
-            coalesce(nullif(user_out.full_name, ''), user_out.username) as checked_out_by
+            coalesce(nullif(user_out.full_name, ''), user_out.username) as checked_out_by,
+            case when $5::int is null then null else (
+              select coalesce(sum(e.amount), 0)
+                from stay_events e join shifts sh on sh.id = $5
+               where e.stay_id = s.id and ${paymentInShift("e", "sh")}) end as paid_in_shift,
+            case when $5::int is null then null else (
+              select string_agg(distinct coalesce(nullif(u.full_name, ''), u.username), ', ')
+                from stay_events e
+                join shifts sh on sh.id = $5
+                left join shifts mv on mv.id = e.moved_to_shift
+                join users u on u.id = coalesce(mv.user_id, e.user_id)
+               where e.stay_id = s.id and e.kind = 'payment' and not (${paymentInShift("e", "sh")})) end as paid_elsewhere
        from stays s
        join rooms r on r.id = s.room_id
        join settings st on st.id = 1

@@ -145,6 +145,19 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               {cancelledCount > 0 && ` · ${cancelledCount} të anuluara`}
             </div>
           </div>
+          {shiftFilter ? (
+            // One shift: the money that shift took, not the price of every stay it checked in
+            <div className="card">
+              <div className="muted small">Xhiro e turnit</div>
+              <h2>{money(shiftFilter.cash)}</h2>
+              <div className="muted small">
+                {shiftFilter.payments} pagesa · në arkë {money(shiftFilter.in_drawer)}
+              </div>
+              {rows.some((row) => row.paid_elsewhere) && (
+                <div className="muted small">Disa qëndrime i pagoi turni tjetër: shih kolonën Pagesa.</div>
+              )}
+            </div>
+          ) : (
           <div className="card">
             <div className="muted small">Të ardhura</div>
             <h2>{money(revenue)}</h2>
@@ -152,6 +165,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
             {/* Money still to collect from guests who haven't paid */}
             {unpaid > 0 && <div className="small text-red">Pa arkëtuar: {money(unpaid)}</div>}
           </div>
+          )}
           <div className="card">
             <div className="muted small">Sipas punëtorit (hyrje)</div>
             {[...perWorker.entries()].map(([name, values]) => (
@@ -208,6 +222,13 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                   <td><b>{formatMoney(row.total, row.currency)}</b></td>
                   <td className={row.due > 0 ? "text-red" : ""}>
                     {row.status === "cancelled" ? "-" : row.due > 0 ? `Pa paguar ${formatMoney(row.due, row.currency)}` : "Paguar"}
+                    {/* Shift filter: which part this shift took, and who took the rest */}
+                    {shiftFilter && row.status !== "cancelled" && (row.paid_in_shift ?? 0) > 0 && (
+                      <div className="small">në këtë turn {formatMoney(row.paid_in_shift ?? 0, row.currency)}</div>
+                    )}
+                    {shiftFilter && row.paid_elsewhere && (
+                      <div className="small muted">paguar te turni i {row.paid_elsewhere}</div>
+                    )}
                   </td>
                   <td><span className={`badge ${row.status}`}>{STATUS_LABELS[row.status]}</span></td>
                   <td className="small">

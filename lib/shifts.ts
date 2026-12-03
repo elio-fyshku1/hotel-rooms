@@ -59,7 +59,7 @@ export interface ShiftExpense {
  * it to that shift, or it was recorded by that shift's worker during the shift.
  */
 export function paymentInShift(e: string, sh: string): string {
-  return `${e}.kind = 'payment' and (${e}.moved_to_shift = ${sh}.id or (${e}.moved_to_shift is null
+  return `${e}.kind = 'payment' and (coalesce(${e}.moved_to_shift = ${sh}.id, false) or (${e}.moved_to_shift is null
           and ${e}.user_id = ${sh}.user_id and ${e}.at >= ${sh}.started_at and ${e}.at < coalesce(${sh}.ended_at, now())))`;
 }
 
