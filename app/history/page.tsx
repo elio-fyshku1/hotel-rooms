@@ -5,9 +5,9 @@
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/stays";
 import { query } from "@/lib/db";
-import { getHistory, HistoryRow, HISTORY_HOURS } from "@/lib/history";
-import { listExpenses, listPayments, recentShifts } from "@/lib/shifts";
-import { formatDateTime, formatDuration, formatMoney, formatTime, packageLabel } from "@/lib/format";
+import { getHistory, HistoryRow, HISTORY_HOURS, takingsByWorker } from "@/lib/history";
+import { listExpenses, listHandovers, listPayments, recentShifts } from "@/lib/shifts";
+import { formatDateTime, formatDuration, formatMoney, formatTime, handoverNote, packageLabel } from "@/lib/format";
 import NavBar from "@/components/NavBar";
 import ShiftReportButton from "@/components/history/ShiftReportButton";
 
@@ -58,6 +58,10 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
     }`;
   const expenses = await listExpenses(shifts.map((shift) => shift.id));
   const payments = await listPayments(shifts.map((shift) => shift.id));
+  const handovers = await listHandovers(shifts.map((shift) => shift.id));
+  // Money taken by each worker in these dates: the same payments as the shift reports and emails
+  const takings = await takingsByWorker(from, to);
+  const takenTotal = takings.reduce((sum, worker) => sum + worker.total, 0);
   // Shortcut for amounts in the hotel currency
   const money = (amount: number) => formatMoney(amount, settings.currency);
 
@@ -72,13 +76,6 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
   const perPackage = new Map<string, number>();
   for (const row of validRows) perPackage.set(row.package_name, (perPackage.get(row.package_name) ?? 0) + 1);
   const packageSummary = [...perPackage.entries()].map(([name, count]) => `${count} × ${name}`).join(" · ");
-  // Check-ins and revenue per worker, for checking the cash at the end of a shift
-  const perWorker = new Map<string, { count: number; total: number }>();
-  for (const row of validRows) {
-    const name = row.checked_in_by || "-";
-    const current = perWorker.get(name) ?? { count: 0, total: 0 };
-    perWorker.set(name, { count: current.count + 1, total: current.total + row.total });
-  }
 
   const csvQuery = new URLSearchParams({
     from,
@@ -159,24 +156,35 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
             </div>
           ) : (
           <div className="card">
-            <div className="muted small">Të ardhura</div>
+            <div className="muted small">Vlera e qëndrimeve</div>
             <h2>{money(revenue)}</h2>
-            <div className="muted small">nga të cilat shtesa {money(extras)}</div>
+            <div className="muted small">
+              çmimi i qëndrimeve që hynë në këto data, nga të cilat shtesa {money(extras)}
+            </div>
             {/* Money still to collect from guests who haven't paid */}
             {unpaid > 0 && <div className="small text-red">Pa arkëtuar: {money(unpaid)}</div>}
           </div>
           )}
           <div className="card">
-            <div className="muted small">Sipas punëtorit (hyrje)</div>
-            {[...perWorker.entries()].map(([name, values]) => (
-              <div key={name} className="row small space-between">
-                <span>{name}</span>
-                <span>
-                  {values.count} · {money(values.total)}
-                </span>
+            <div className="muted small">Sipas punëtorit: lekë të marra</div>
+            {takings.map((worker) => (
+              <div key={worker.name} className="small" style={{ marginTop: 4 }}>
+                <div className="row space-between">
+                  <span>{worker.name}</span>
+                  <b>{money(worker.total)}</b>
+                </div>
+                <div className="muted">
+                  {worker.payments === 1 ? "1 pagesë" : `${worker.payments} pagesa`} · regjistroi{" "}
+                  {worker.check_ins === 1 ? "1 klient" : `${worker.check_ins} klientë`}
+                </div>
               </div>
             ))}
-            {perWorker.size === 0 && <div className="muted small">-</div>}
+            {takings.length === 0 && <div className="muted small">-</div>}
+            {takings.length > 0 && (
+              <div className="small muted" style={{ marginTop: 6 }}>
+                Gjithsej të marra {money(takenTotal)}: pagesat e këtyre datave, si në raportet e turneve.
+              </div>
+            )}
           </div>
         </div>
 
@@ -206,7 +214,8 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                 <th>Totali</th>
                 <th>Pagesa</th>
                 <th>Statusi</th>
-                <th>Punëtori</th>
+                <th>Regjistroi</th>
+                <th>Paratë i mori</th>
               </tr>
             </thead>
             <tbody>
@@ -222,24 +231,37 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                   <td><b>{formatMoney(row.total, row.currency)}</b></td>
                   <td className={row.due > 0 ? "text-red" : ""}>
                     {row.status === "cancelled" ? "-" : row.due > 0 ? `Pa paguar ${formatMoney(row.due, row.currency)}` : "Paguar"}
-                    {/* Shift filter: which part this shift took, and who took the rest */}
+                    {/* Shift filter: the part this shift took */}
                     {shiftFilter && row.status !== "cancelled" && (row.paid_in_shift ?? 0) > 0 && (
                       <div className="small">në këtë turn {formatMoney(row.paid_in_shift ?? 0, row.currency)}</div>
-                    )}
-                    {shiftFilter && row.paid_elsewhere && (
-                      <div className="small muted">paguar te turni i {row.paid_elsewhere}</div>
                     )}
                   </td>
                   <td><span className={`badge ${row.status}`}>{STATUS_LABELS[row.status]}</span></td>
                   <td className="small">
                     {row.checked_in_by}
-                    {row.checked_out_by && row.checked_out_by !== row.checked_in_by && ` / ${row.checked_out_by}`}
+                    {row.checked_out_by && row.checked_out_by !== row.checked_in_by && (
+                      <div className="muted">dalja: {row.checked_out_by}</div>
+                    )}
+                  </td>
+                  <td className="small">
+                    {/* Who took the money, payment by payment (as in the shift reports) */}
+                    {row.status === "cancelled"
+                      ? "-"
+                      : row.payments.map((payment, index) => (
+                          <div key={index}>
+                            {payment.name} · {formatMoney(payment.amount, row.currency)}{" "}
+                            <span className="muted">({formatTime(payment.at, settings.timezone)})</span>
+                          </div>
+                        ))}
+                    {row.status !== "cancelled" && row.due > 0 && (
+                      <div className="text-red">pa paguar {formatMoney(row.due, row.currency)}</div>
+                    )}
                   </td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="muted">Nuk ka qëndrime në këtë periudhë.</td>
+                  <td colSpan={12} className="muted">Nuk ka qëndrime në këtë periudhë.</td>
                 </tr>
               )}
             </tbody>
@@ -266,6 +288,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                 {shifts.map((shift) => {
                   const shiftExpenses = expenses.filter((expense) => expense.shift_id === shift.id);
                   const shiftPayments = payments.filter((payment) => payment.shift_id === shift.id);
+                  const shiftHandovers = handovers.filter((stay) => stay.shift_id === shift.id);
                   return [
                     <tr key={shift.id}>
                       <td>{shift.user_name}</td>
@@ -286,8 +309,9 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                         </td>
                       )}
                     </tr>,
-                    // Under the shift: each payment (tap to open) and what was spent (removed ones crossed out)
-                    (shiftPayments.length > 0 || shiftExpenses.length > 0) && (
+                    // Under the shift: each payment (tap to open), rooms checked in here but paid
+                    // elsewhere or not yet, and what was spent (removed ones crossed out)
+                    (shiftPayments.length > 0 || shiftHandovers.length > 0 || shiftExpenses.length > 0) && (
                       <tr key={`${shift.id}-details`} className="expense-detail">
                         <td colSpan={8} className="small muted">
                           {shiftPayments.length > 0 && (
@@ -295,7 +319,11 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                               <summary style={{ cursor: "pointer" }}>Pagesat ({shift.payments})</summary>
                               <div style={{ margin: "4px 0 6px" }}>
                                 {shiftPayments.map((payment, index) => {
-                                  const moved = payment.moved_at ? ` (kaluar nga ${payment.recorded_by})` : "";
+                                  const moved = payment.moved_at
+                                    ? ` (regjistruar nga ${payment.recorded_by}, kaluar këtu nga administratori)`
+                                    : payment.checked_in_elsewhere
+                                      ? ` (regjistruar nga ${payment.checked_in_by} në ${formatTime(payment.check_in, settings.timezone)})`
+                                      : "";
                                   const text = `${formatTime(payment.at, settings.timezone)} Dhoma ${payment.room} ${payment.package_name} ${money(payment.amount)}${moved}`;
                                   return (
                                     <span key={payment.id}>
@@ -306,6 +334,18 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
                                 })}
                               </div>
                             </details>
+                          )}
+                          {shiftHandovers.length > 0 && (
+                            <div style={{ margin: "2px 0 6px" }}>
+                              Regjistruar në këtë turn, pa u paguar këtu:{" "}
+                              {shiftHandovers.map((stay, index) => (
+                                <span key={stay.stay_id} className={stay.due > 0 ? "text-red" : ""}>
+                                  {index > 0 && " · "}
+                                  {formatTime(stay.check_in, settings.timezone)} Dhoma {stay.room} {stay.package_name} (
+                                  {money(stay.total)}): {handoverNote(stay, settings.timezone, settings.currency)}
+                                </span>
+                              ))}
+                            </div>
                           )}
                           {shiftExpenses.length > 0 && "Shpenzime: "}
                           {shiftExpenses.map((expense, index) => (

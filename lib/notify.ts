@@ -8,8 +8,8 @@
  */
 import nodemailer from "nodemailer";
 import { query } from "./db";
-import { formatMoney } from "./format";
-import type { ShiftExpense, ShiftPayment, ShiftSummary } from "./shifts";
+import { formatMoney, handoverNote } from "./format";
+import type { ShiftExpense, ShiftHandover, ShiftPayment, ShiftSummary } from "./shifts";
 
 /** Mail settings from the settings row (server side only: holds the password). */
 interface MailSettings {
@@ -97,6 +97,7 @@ export interface LoginAlert {
   shift?: ShiftSummary | null;           // logout: the shift that ended; login: the shift that continues
   expenses?: ShiftExpense[];             // logout: what was spent in that shift
   payments?: ShiftPayment[];             // logout: the payments that make up the takings
+  handovers?: ShiftHandover[];           // logout: rooms checked in this shift without the money taken here
 }
 
 // Subject and first line of each alert
@@ -127,19 +128,34 @@ export function alertLogin(alert: LoginAlert): void {
             ...(alert.kind === "login"
               ? [`Vazhdon turnin e nisur në ${hotelTime(mail.timezone, alert.shift.started_at)}.`]
               : []),
-            `Xhiro:     ${formatMoney(alert.shift.cash, mail.currency)} (${alert.shift.payments} pagesa)`,
+            `Xhiro:     ${formatMoney(alert.shift.cash, mail.currency)} (${alert.shift.payments === 1 ? "1 pagesë" : `${alert.shift.payments} pagesa`})`,
             ...(alert.payments ?? [])
               .filter((payment) => payment.stay_status !== "cancelled")
               .map(
                 (payment) =>
                   `  - ${hotelTime(mail.timezone, payment.at).slice(-5)}  Dhoma ${payment.room}, ${payment.package_name}: ${formatMoney(payment.amount, mail.currency)}` +
-                  (payment.moved_at ? ` (regjistruar nga ${payment.recorded_by})` : "")
+                  (payment.moved_at
+                    ? ` (regjistruar nga ${payment.recorded_by}, kaluar këtu nga administratori)`
+                    : payment.checked_in_elsewhere
+                      ? ` (regjistruar nga ${payment.checked_in_by} në ${hotelTime(mail.timezone, payment.check_in).slice(-5)})`
+                      : "")
               ),
             `Shpenzime: ${formatMoney(alert.shift.expenses, mail.currency)}`,
             ...(alert.expenses ?? [])
               .filter((expense) => !expense.removed_at)
               .map((expense) => `  - ${hotelTime(mail.timezone, expense.at).slice(-5)}  ${expense.note}: ${formatMoney(expense.amount, mail.currency)}`),
             `Në arkë:   ${formatMoney(alert.shift.in_drawer, mail.currency)}`,
+            ...(alert.handovers?.length
+              ? [
+                  "",
+                  "Regjistruar në këtë turn, pa u paguar këtu:",
+                  ...alert.handovers.map(
+                    (stay) =>
+                      `  - ${hotelTime(mail.timezone, stay.check_in).slice(-5)}  Dhoma ${stay.room}, ${stay.package_name} ` +
+                      `(${formatMoney(stay.total, mail.currency)}): ${handoverNote(stay, mail.timezone, mail.currency)}`
+                  ),
+                ]
+              : []),
           ]
         : []),
       "",

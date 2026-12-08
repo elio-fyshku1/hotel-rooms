@@ -37,6 +37,8 @@ export interface ShiftPayment {
   check_in: string;
   stay_status: "open" | "closed" | "cancelled"; // cancelled: the money went back, it doesn't count
   recorded_by: string;          // the account it was recorded with
+  checked_in_by: string;        // who checked the guest in
+  checked_in_elsewhere: boolean; // checked in by another worker or another shift
   moved_by_name: string | null; // set when the admin moved it to this shift
   moved_at: string | null;
 }
@@ -187,15 +189,65 @@ export async function listPayments(shiftIds: number[]): Promise<ShiftPayment[]> 
     `select sh.id as shift_id, e.id, e.at, e.amount, r.number as room, st.package_name,
             st.check_in, st.status as stay_status,
             coalesce(nullif(ru.full_name, ''), ru.username) as recorded_by,
+            coalesce(nullif(ci.full_name, ''), ci.username) as checked_in_by,
+            not (st.checked_in_by = sh.user_id and st.check_in >= sh.started_at
+                 and st.check_in < coalesce(sh.ended_at, now())) as checked_in_elsewhere,
             coalesce(nullif(mu.full_name, ''), mu.username) as moved_by_name, e.moved_at
        from shifts sh
        join stay_events e on ${paymentInShift("e", "sh")}
        join stays st on st.id = e.stay_id
        join rooms r on r.id = st.room_id
        join users ru on ru.id = e.user_id
+       left join users ci on ci.id = st.checked_in_by
        left join users mu on mu.id = e.moved_by
       where sh.id = any($1::int[])
       order by e.at`,
+    [shiftIds]
+  );
+}
+
+/**
+ * A stay the shift's worker checked in but didn't take all the money for:
+ * `paid_elsewhere` says which worker took the rest and when, `due` what the
+ * guest still owes now.
+ */
+export interface ShiftHandover {
+  shift_id: number;
+  stay_id: number;
+  room: string;
+  package_name: string;
+  check_in: string;
+  total: number;
+  paid_here: number;
+  due: number;
+  paid_elsewhere: { name: string; amount: number; at: string }[];
+}
+
+/** Stays checked in during the given shifts and not fully paid in them, oldest first. */
+export async function listHandovers(shiftIds: number[]): Promise<ShiftHandover[]> {
+  if (shiftIds.length === 0) return [];
+  return query<ShiftHandover>(
+    `select * from (
+       select sh.id as shift_id, s.id as stay_id, r.number as room, s.package_name, s.check_in,
+              s.base_price + s.extra_charge as total,
+              (select coalesce(sum(e.amount), 0) from stay_events e
+                where e.stay_id = s.id and ${paymentInShift("e", "sh")}) as paid_here,
+              greatest(s.base_price + s.extra_charge - s.paid_amount, 0) as due,
+              coalesce((
+                select json_agg(json_build_object('name', coalesce(nullif(u.full_name, ''), u.username),
+                                                  'amount', e.amount, 'at', e.at) order by e.at)
+                  from stay_events e
+                  left join shifts mv on mv.id = e.moved_to_shift
+                  join users u on u.id = coalesce(mv.user_id, e.user_id)
+                 where e.stay_id = s.id and e.kind = 'payment' and not (${paymentInShift("e", "sh")})), '[]') as paid_elsewhere
+         from shifts sh
+         join stays s on s.checked_in_by = sh.user_id and s.status <> 'cancelled'
+                     and s.check_in >= sh.started_at and s.check_in < coalesce(sh.ended_at, now())
+         join rooms r on r.id = s.room_id
+        where sh.id = any($1::int[])
+     ) x
+     where x.paid_here < x.total
+     order by x.check_in`,
     [shiftIds]
   );
 }

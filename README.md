@@ -162,6 +162,10 @@ everything and creates the tables.
   logging in) counts for that worker's shift. When the money was taken by another shift, the admin opens
   **Historiku → Turnet → Raporti** of the shift it was recorded in and moves the payment with **"Kalo te…"**:
   both shifts' takings change, and the payment shows who recorded it and who moved it, when.
+- Everywhere (shift report, logout email, History) a payment shows who **checked the guest in** when it
+  was another worker or shift, and each shift lists the rooms it **checked in without taking the money**:
+  who took it later and when, or "ende pa paguar". History shows for each stay who checked it in and who
+  took the money, and **Sipas punëtorit: lekë të marra** adds up the same payments as the shift emails.
 - **Historiku → Turni** (search): pick a shift to list its stays, those paid in it and those its worker
   checked in, with the shift's takings, expenses and cash in the drawer (the dates are not used then).
   **Historiku → Turnet** lists the shifts of the last 72 hours with **Xhiro, Shpenzime, Në arkë** and the

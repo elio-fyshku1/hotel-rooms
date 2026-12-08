@@ -1,7 +1,9 @@
 "use client";
 /**
  * Shift report: takings, expenses and what should be in the cash drawer,
- * with every payment that makes up the takings (time, room, package, amount).
+ * with every payment that makes up the takings (time, room, package, amount,
+ * and who checked the guest in when it was someone else), and the rooms this
+ * shift checked in without taking the money (who took it later, or still unpaid).
  *
  * The worker on shift writes here every expense paid from the drawer
  * (supplies, small purchases for the hotel) and can remove their own within
@@ -14,8 +16,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { WORKER_CANCEL_MINUTES } from "@/lib/types";
-import type { ShiftExpense, ShiftPayment, ShiftSummary } from "@/lib/shifts";
-import { formatDateTime, formatMoney, formatTime } from "@/lib/format";
+import type { ShiftExpense, ShiftHandover, ShiftPayment, ShiftSummary } from "@/lib/shifts";
+import { formatDateTime, formatMoney, formatTime, handoverNote } from "@/lib/format";
 import { sendJson } from "@/components/apiClient";
 
 interface ShiftDialogProps {
@@ -31,6 +33,7 @@ interface ShiftDialogProps {
 export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, onClose, onChanged }: ShiftDialogProps) {
   const [expenses, setExpenses] = useState<ShiftExpense[]>([]);
   const [payments, setPayments] = useState<ShiftPayment[]>([]);
+  const [handovers, setHandovers] = useState<ShiftHandover[]>([]);
   const [otherShifts, setOtherShifts] = useState<ShiftSummary[]>([]); // admin: where a payment can go
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -44,6 +47,7 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
     if (!response.ok) return;
     const report = await response.json();
     setPayments(report.payments);
+    setHandovers(report.handovers ?? []);
     setExpenses(report.expenses);
     setOtherShifts(report.shifts ?? []);
   }, [shift.id]);
@@ -180,9 +184,12 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
                   Dhoma {payment.room} · {payment.package_name}
                 </span>
                 {payment.stay_status === "cancelled" && <span className="muted small"> (anuluar, nuk numërohet)</span>}
-                {/* A stay that started before this shift (paid later, e.g. at check-out) */}
-                {new Date(payment.check_in) < new Date(shift.started_at) && (
-                  <span className="muted small"> · hyrja {formatTime(payment.check_in, timezone)}</span>
+                {/* The guest was checked in by another worker or another shift */}
+                {payment.checked_in_elsewhere && !payment.moved_at && (
+                  <span className="muted small">
+                    {" "}
+                    · regjistruar nga {payment.checked_in_by} në {formatTime(payment.check_in, timezone)}
+                  </span>
                 )}
                 {/* Recorded under another account and moved here by the admin */}
                 {payment.moved_at && (
@@ -215,6 +222,30 @@ export default function ShiftDialog({ shift, isAdmin, currency, timezone, now, o
             </div>
           ))}
         </div>
+
+        {handovers.length > 0 && (
+          <>
+            <h3 style={{ marginBottom: 6 }}>Regjistruar në këtë turn, pa u paguar këtu ({handovers.length})</h3>
+            <div className="expense-list">
+              {handovers.map((stay) => (
+                <div key={stay.stay_id} className="expense-row">
+                  <span className="muted">{formatTime(stay.check_in, timezone)}</span>
+                  <span className="expense-note">
+                    <span className="expense-text">
+                      Dhoma {stay.room} · {stay.package_name}
+                    </span>
+                    <span className={`small${stay.due > 0 ? " text-red" : " muted"}`}>
+                      {" "}
+                      · {handoverNote(stay, timezone, currency)}
+                    </span>
+                  </span>
+                  <span className="expense-amount">{money(stay.total)}</span>
+                  <span />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         <h3 style={{ marginBottom: 6 }}>Shpenzimet</h3>
         {expenses.length === 0 && <p className="muted small">Nuk ka shpenzime në këtë turn.</p>}

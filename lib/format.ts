@@ -77,3 +77,27 @@ export function formatDuration(totalMinutes: number): string {
 export function amountDue(stay: { base_price: number; extra_charge: number; paid_amount: number }): number {
   return Math.max(stay.base_price + stay.extra_charge - stay.paid_amount, 0);
 }
+
+/**
+ * What happened to the money of a stay a shift checked in but didn't take
+ * (all of) the money for: "pagesën 2500 Lekë e mori 1 në 08:40; ende pa
+ * paguar 500 Lekë". The same words in the shift report, History and emails.
+ */
+export function handoverNote(
+  stay: { due: number; paid_elsewhere: { name: string; amount: number; at: string }[] },
+  timezone: string,
+  currency: string
+): string {
+  const parts = stay.paid_elsewhere.map(
+    (payment) => `pagesën ${formatMoney(payment.amount, currency)} e mori ${payment.name} në ${formatTime(payment.at, timezone)}`
+  );
+  if (stay.due > 0) parts.push(`ende pa paguar ${formatMoney(stay.due, currency)}`);
+  return parts.join("; ") || "pa paguar";
+}
+
+/** Who took the money of a stay: "1 · 2500 Lekë (08:40)", payment by payment. */
+export function takenByNote(payments: { name: string; amount: number; at: string }[], timezone: string, currency: string): string {
+  return payments
+    .map((payment) => `${payment.name} · ${formatMoney(payment.amount, currency)} (${formatTime(payment.at, timezone)})`)
+    .join(", ");
+}

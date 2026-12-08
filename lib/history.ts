@@ -34,6 +34,17 @@ export interface HistoryRow {
   // who took the rest (another shift's worker), if anyone.
   paid_in_shift: number | null;
   paid_elsewhere: string | null;
+  // Who took the money for this stay, payment by payment (the worker of the
+  // shift it counts for: the one who recorded it, or the shift it was moved to)
+  payments: { name: string; amount: number; at: string }[];
+}
+
+/** Money taken by each worker, as in the shift reports and emails. */
+export interface WorkerTakings {
+  name: string;
+  total: number;
+  payments: number;
+  check_ins: number; // guests this worker checked in, in the same dates
 }
 
 /**
@@ -54,6 +65,13 @@ export async function getHistory(from: string, to: string, room?: string, shiftI
             s.stay_type,
             s.package_name,
             (select count(*)::int from stay_events e where e.stay_id = s.id and e.kind = 'extend_hour') as extra_hours,
+            coalesce((
+              select json_agg(json_build_object('name', coalesce(nullif(pu.full_name, ''), pu.username),
+                                                'amount', e.amount, 'at', e.at) order by e.at)
+                from stay_events e
+                left join shifts mv on mv.id = e.moved_to_shift
+                join users pu on pu.id = coalesce(mv.user_id, e.user_id)
+               where e.stay_id = s.id and e.kind = 'payment'), '[]') as payments,
             s.status,
             s.check_in,
             s.expected_out,
@@ -97,5 +115,44 @@ export async function getHistory(from: string, to: string, room?: string, shiftI
         and s.check_in >= now() - make_interval(hours => $4)
       order by s.check_in desc`,
     [from, to, room || null, HISTORY_HOURS, shiftId ?? null]
+  );
+}
+
+/**
+ * Money taken by each worker between `from` and `to` (payment dates, hotel
+ * time): the same payments the shift reports and emails add up, so the sum of
+ * a worker's shift emails matches this. Cancelled stays don't count. Also how
+ * many guests each one checked in, in the same dates.
+ */
+export async function takingsByWorker(from: string, to: string): Promise<WorkerTakings[]> {
+  return query<WorkerTakings>(
+    `with st as (select timezone as tz from settings where id = 1),
+     paid as (
+       select coalesce(mv.user_id, e.user_id) as user_id, sum(e.amount) as total, count(*)::int as payments
+         from stay_events e
+         join stays s on s.id = e.stay_id and s.status <> 'cancelled'
+         left join shifts mv on mv.id = e.moved_to_shift
+         cross join st
+        where e.kind = 'payment'
+          and (e.at at time zone st.tz)::date between $1::date and $2::date
+          and e.at >= now() - make_interval(hours => $3)
+        group by 1
+     ),
+     checked as (
+       select s.checked_in_by as user_id, count(*)::int as check_ins
+         from stays s cross join st
+        where s.status <> 'cancelled'
+          and (s.check_in at time zone st.tz)::date between $1::date and $2::date
+          and s.check_in >= now() - make_interval(hours => $3)
+        group by 1
+     )
+     select coalesce(nullif(u.full_name, ''), u.username) as name,
+            coalesce(p.total, 0) as total, coalesce(p.payments, 0) as payments, coalesce(c.check_ins, 0) as check_ins
+       from users u
+       left join paid p on p.user_id = u.id
+       left join checked c on c.user_id = u.id
+      where p.user_id is not null or c.user_id is not null
+      order by total desc`,
+    [from, to, HISTORY_HOURS]
   );
 }

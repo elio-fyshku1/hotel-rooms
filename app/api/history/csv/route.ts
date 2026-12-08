@@ -41,6 +41,7 @@ export const GET = withErrorHandling(async (request: Request) => {
   const header = [
     "id", "dhoma", "paketa", "statusi", "hyrja", "afati", "dalja", "minuta",
     "cmimi", "shtese", "totali", "paguar", "pa_paguar", "monedha", "hyrja_nga", "dalja_nga",
+    "parate_i_mori",
   ];
   const lines = rows.map((r) =>
     [
@@ -48,6 +49,8 @@ export const GET = withErrorHandling(async (request: Request) => {
       csvDate(r.check_in, tz), csvDate(r.expected_out, tz), csvDate(r.check_out, tz),
       r.minutes, r.base_price, r.extra_charge, r.total, r.paid_amount, r.due, r.currency,
       r.checked_in_by, r.checked_out_by,
+      // who took the money, payment by payment, e.g. "1 2500 (08:40)"
+      r.payments.map((p) => `${p.name} ${p.amount} (${csvDate(p.at, tz).slice(11, 16)})`).join("; "),
     ]
       .map(csvField)
       .join(",")

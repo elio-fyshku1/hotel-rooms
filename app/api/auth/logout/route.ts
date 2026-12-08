@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { destroySession, getCurrentUser } from "@/lib/auth";
 import { clientIp, getHotelRule, isHotelIp } from "@/lib/network";
 import { alertLogin, logLogin } from "@/lib/notify";
-import { closeShift, listExpenses, listPayments } from "@/lib/shifts";
+import { closeShift, listExpenses, listHandovers, listPayments } from "@/lib/shifts";
 
 // Note the logout, then delete the session cookie
 export async function POST(request: Request) {
@@ -22,7 +22,18 @@ export async function POST(request: Request) {
       const shift = await closeShift(user.id);
       const expenses = shift ? await listExpenses([shift.id]) : [];
       const payments = shift ? await listPayments([shift.id]) : [];
-      alertLogin({ name: user.full_name || user.username, kind: "logout", ip, userAgent, fromHotel, shift, expenses, payments });
+      const handovers = shift ? await listHandovers([shift.id]) : [];
+      alertLogin({
+        name: user.full_name || user.username,
+        kind: "logout",
+        ip,
+        userAgent,
+        fromHotel,
+        shift,
+        expenses,
+        payments,
+        handovers,
+      });
     }
   }
   await destroySession();
