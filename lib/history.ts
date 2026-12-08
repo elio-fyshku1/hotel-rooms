@@ -16,6 +16,7 @@ export interface HistoryRow {
   room: string;
   stay_type: StayType;
   package_name: string;
+  extra_hours: number;
   status: StayStatus;
   check_in: Timestamp;
   expected_out: Timestamp;
@@ -52,6 +53,7 @@ export async function getHistory(from: string, to: string, room?: string, shiftI
             r.number as room,
             s.stay_type,
             s.package_name,
+            (select count(*)::int from stay_events e where e.stay_id = s.id and e.kind = 'extend_hour') as extra_hours,
             s.status,
             s.check_in,
             s.expected_out,

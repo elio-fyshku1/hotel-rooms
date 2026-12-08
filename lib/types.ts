@@ -73,6 +73,7 @@ export interface RoomView {
     id: number;
     stay_type: StayType;
     package_name: string;
+    extra_hours: number; // hours added with "+1 orë"
     check_in: Timestamp;
     expected_out: Timestamp;
     base_price: number;

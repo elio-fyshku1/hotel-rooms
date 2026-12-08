@@ -7,7 +7,7 @@ import { getSettings } from "@/lib/stays";
 import { query } from "@/lib/db";
 import { getHistory, HistoryRow, HISTORY_HOURS } from "@/lib/history";
 import { listExpenses, listPayments, recentShifts } from "@/lib/shifts";
-import { formatDateTime, formatDuration, formatMoney, formatTime } from "@/lib/format";
+import { formatDateTime, formatDuration, formatMoney, formatTime, packageLabel } from "@/lib/format";
 import NavBar from "@/components/NavBar";
 import ShiftReportButton from "@/components/history/ShiftReportButton";
 
@@ -213,7 +213,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               {rows.map((row) => (
                 <tr key={row.id} className={row.status === "cancelled" ? "faded" : ""}>
                   <td><b>{row.room}</b></td>
-                  <td><span className={`badge ${row.stay_type}`}>{row.package_name}</span></td>
+                  <td><span className={`badge ${row.stay_type}`}>{packageLabel(row.package_name, row.extra_hours)}</span></td>
                   <td>{formatDateTime(row.check_in, settings.timezone)}</td>
                   <td>{formatDateTime(row.check_out, settings.timezone)}</td>
                   <td>{formatDuration(row.minutes)}</td>

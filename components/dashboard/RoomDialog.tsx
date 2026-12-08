@@ -13,7 +13,7 @@
  */
 import { WORKER_CANCEL_MINUTES } from "@/lib/types";
 import type { Package, RoomView, Settings, StayAction } from "@/lib/types";
-import { amountDue, formatCountdown, formatMoney, formatTime } from "@/lib/format";
+import { amountDue, formatCountdown, formatMoney, formatTime, packageLabel } from "@/lib/format";
 import type { RoomStatus } from "./RoomTile";
 
 interface RoomDialogProps {
@@ -43,7 +43,9 @@ export default function RoomDialog(props: RoomDialogProps) {
       <div className="modal" onClick={(event) => event.stopPropagation()}>
         <h2>
           Dhoma {room.number}
-          {room.stay && <span className={`badge ${room.stay.stay_type}`}>{room.stay.package_name}</span>}
+          {room.stay && (
+            <span className={`badge ${room.stay.stay_type}`}>{packageLabel(room.stay.package_name, room.stay.extra_hours)}</span>
+          )}
         </h2>
 
         {room.stay ? <OccupiedRoomContent {...props} /> : <FreeRoomContent {...props} />}
@@ -133,7 +135,10 @@ function OccupiedRoomContent({ room, status, now, settings, isAdmin, busy, onSta
         <dd>{formatTime(stay.check_in, tz)}</dd>
 
         <dt>Duhet të dalë</dt>
-        <dd>{formatTime(stay.expected_out, tz)}</dd>
+        <dd>
+          {formatTime(stay.expected_out, tz)}
+          {stay.extra_hours > 0 && <span className="muted"> (me +{stay.extra_hours} orë)</span>}
+        </dd>
 
         <dt>{remaining > 0 ? "Koha e mbetur" : "Kohë e kaluar"}</dt>
         <dd className={remaining > 0 ? "" : "text-red"}>

@@ -53,6 +53,11 @@ export function formatDateTime(value: string | Date | null, timezone: string): s
 }
 
 /** Milliseconds -> "1:23:45" (for countdowns) */
+/** Package with the hours added on top: "5 orë", "5 orë +2 orë". */
+export function packageLabel(packageName: string, extraHours = 0): string {
+  return extraHours > 0 ? `${packageName} +${extraHours} orë` : packageName;
+}
+
 export function formatCountdown(milliseconds: number): string {
   const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
   const hours = Math.floor(totalSeconds / 3600);

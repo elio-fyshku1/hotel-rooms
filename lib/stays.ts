@@ -290,7 +290,8 @@ export async function checkInWithoutCard(roomId: number, userId: number, package
  *   checkout     - close it now, optionally with an extra charge
  *   extend_hour  - guest stays one hour longer at the overtime price
  *   set_package  - switch to another package, e.g. 2 -> 3 hours (new price,
- *                  deadline counted from check-in; what was paid is kept)
+ *                  deadline counted from check-in plus any hours added with
+ *                  extend_hour, which were paid for; what was paid is kept)
  *   cancel       - undo a mistaken check-in
  */
 export async function applyStayAction(
@@ -353,6 +354,8 @@ export async function applyStayAction(
                   package_name = p.name,
                   base_price = p.price,
                   expected_out = stay_end(p.minutes, s.check_in)
+                    + make_interval(hours => (select count(*)::int from stay_events e
+                                               where e.stay_id = s.id and e.kind = 'extend_hour'))
              from packages p
             where s.id = $1 and p.id = $2 and p.active
            returning s.*`,
@@ -399,6 +402,7 @@ export async function listRooms(): Promise<RoomView[]> {
               'id', s.id,
               'stay_type', s.stay_type,
               'package_name', s.package_name,
+              'extra_hours', (select count(*) from stay_events e where e.stay_id = s.id and e.kind = 'extend_hour'),
               'check_in', s.check_in,
               'expected_out', s.expected_out,
               'base_price', s.base_price,
