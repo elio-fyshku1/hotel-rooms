@@ -117,6 +117,22 @@ function secondsSince(moment: Date | string): number {
 }
 
 /**
+ * Shared deadline expression for check-in and package changes. The named
+ * daytime package always ends tomorrow at the hotel's configured checkout
+ * time; calculate the calendar day in the hotel timezone (including DST).
+ * Other packages keep the existing stay_end rules. Only static SQL expressions
+ * supplied by the two queries below are accepted, never user input.
+ */
+function packageDeadline(from: "now()" | "s.check_in"): string {
+  return `case
+    when p.minutes is null and lower(btrim(p.name)) in ('para ores 14:00', 'para orës 14:00')
+      then (select ((((${from} at time zone cfg.timezone)::date + 1) + cfg.night_checkout) at time zone cfg.timezone)
+              from settings cfg where cfg.id = 1)
+    else stay_end(p.minutes, ${from})
+  end`;
+}
+
+/**
  * Creates a new stay with the chosen package: its name and price are copied
  * into the stay and the deadline is counted from now (stay_end in schema.sql).
  */
@@ -131,7 +147,7 @@ async function insertStay(
     `insert into stays (room_id, card_id, stay_type, package_name, expected_out, base_price, currency, checked_in_by)
      select $1, $2,
             case when p.minutes is null then 'night' else 'short' end,
-            p.name, stay_end(p.minutes, now()), p.price, s.currency, $3
+            p.name, ${packageDeadline("now()")}, p.price, s.currency, $3
        from packages p, settings s
       where p.id = $4 and p.active and s.id = 1
      returning *`,
@@ -353,7 +369,7 @@ export async function applyStayAction(
               set stay_type = case when p.minutes is null then 'night' else 'short' end,
                   package_name = p.name,
                   base_price = p.price,
-                  expected_out = stay_end(p.minutes, s.check_in)
+                  expected_out = ${packageDeadline("s.check_in")}
                     + make_interval(hours => (select count(*)::int from stay_events e
                                                where e.stay_id = s.id and e.kind = 'extend_hour'))
              from packages p

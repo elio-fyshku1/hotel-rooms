@@ -9,7 +9,7 @@
  * A "Pa paguar" label shows when the guest (current or last) still owes money.
  */
 import type { RoomView, Settings } from "@/lib/types";
-import { amountDue, formatCountdown, formatMoney, formatTime, packageLabel } from "@/lib/format";
+import { amountDue, formatCountdown, formatDateTime, formatMoney, formatTime, packageLabel } from "@/lib/format";
 
 export type RoomStatus =
   | "free"      // green: no guest, ready
@@ -70,8 +70,9 @@ export default function RoomTile({ room, status, now, settings, onOpen }: RoomTi
       {stay && (
         <>
           <span className={`badge room-type ${stay.stay_type}`}>{packageLabel(stay.package_name, stay.extra_hours)}</span>
+          {/* Include the checkout date so overnight stays are unambiguous. */}
           <span className="room-times">
-            Hyrja {formatTime(stay.check_in, settings.timezone)} · deri {formatTime(stay.expected_out, settings.timezone)}
+            Hyrja {formatTime(stay.check_in, settings.timezone)} · deri {formatDateTime(stay.expected_out, settings.timezone)}
           </span>
           <span className="room-timer">
             {remaining > 0 ? formatCountdown(remaining) : `+${formatCountdown(-remaining)}`}
