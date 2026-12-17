@@ -13,7 +13,7 @@
  */
 import { WORKER_CANCEL_MINUTES } from "@/lib/types";
 import type { Package, RoomView, Settings, StayAction } from "@/lib/types";
-import { amountDue, formatCountdown, formatMoney, formatTime, packageLabel } from "@/lib/format";
+import { amountDue, formatCountdown, formatDateTime, formatMoney, formatTime, packageLabel } from "@/lib/format";
 import type { RoomStatus } from "./RoomTile";
 
 interface RoomDialogProps {
@@ -136,7 +136,8 @@ function OccupiedRoomContent({ room, status, now, settings, isAdmin, busy, onSta
 
         <dt>Duhet të dalë</dt>
         <dd>
-          {formatTime(stay.expected_out, tz)}
+          {/* Show the calendar date as well as the checkout time. */}
+          {formatDateTime(stay.expected_out, tz)}
           {stay.extra_hours > 0 && <span className="muted"> (me +{stay.extra_hours} orë)</span>}
         </dd>
 
