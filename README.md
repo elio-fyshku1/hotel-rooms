@@ -30,6 +30,9 @@ Interface language: Albanian.
 
    From 21:00 to 06:00 the night package is highlighted. The stay starts when the package is chosen,
    then the app asks **"Dëshironi të paguani tani?"**. Prices, names and packages are changed in Administrimi → Paketat dhe çmimet.
+   A night package (no hours) ends at the checkout time the next day, whenever the guest came in, also
+   in the morning or during the day; only a guest who came after midnight, before the night ends
+   (06:00), leaves the same morning.
 3. When the time is up, the room pulses on the board and a red banner names it. The worker goes to check the room.
 4. Guests usually pay up front and often leave the card in the room:
    - **room empty** → take the card and scan it (or tap the room → "Klienti u largua"): check-out, **no extra charge** by default;

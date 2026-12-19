@@ -293,8 +293,9 @@ $$;
 
 -- Returns the moment a stay started at from_ts has to end.
 --   p_minutes set:  start + p_minutes (2 hours, 24 hours...)
---   p_minutes null: night stay, the next night_checkout time (the same day if
---                   the guest checked in after midnight)
+--   p_minutes null: night stay, night_checkout the next day; the same day only
+--                   when the guest came in the middle of the night (after
+--                   midnight, before night_end), e.g. in at 01:30, out at 11:50
 create or replace function stay_end(p_minutes int, from_ts timestamptz) returns timestamptz
 language sql stable as $$
   select case
@@ -302,10 +303,10 @@ language sql stable as $$
       from_ts + make_interval(mins => p_minutes)
     else (
       case
-        -- Checked in after midnight but before checkout time: leave the same day
-        when (from_ts at time zone s.timezone)::time < s.night_checkout
+        -- Came after midnight, before the night ends: leave this morning
+        when (from_ts at time zone s.timezone)::time < least(s.night_end, s.night_checkout)
           then (from_ts at time zone s.timezone)::date + s.night_checkout
-        -- Checked in in the evening: leave the next day
+        -- Came in the evening or during the day: leave the next day
         else (from_ts at time zone s.timezone)::date + 1 + s.night_checkout
       end
     ) at time zone s.timezone
@@ -313,6 +314,16 @@ language sql stable as $$
   from settings s
   where s.id = 1
 $$;
+
+-- Night stays still open that the earlier rule sent out the same day (in during
+-- the day, e.g. 10:54, out at 11:50 the same day) get the right time: the next
+-- day, plus any hours added with +1 orë. Only ever moves a deadline later.
+update stays s
+   set expected_out = stay_end(null, s.check_in)
+         + make_interval(hours => (select count(*)::int from stay_events e
+                                    where e.stay_id = s.id and e.kind = 'extend_hour'))
+ where s.status = 'open' and s.stay_type = 'night'
+   and s.expected_out < stay_end(null, s.check_in);
 
 -- Replaced by stay_end and the packages table
 drop function if exists stay_expected_out(text, timestamptz);

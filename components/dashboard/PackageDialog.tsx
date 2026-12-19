@@ -28,11 +28,18 @@ interface PackageDialogProps {
 
 /**
  * When a package started at `startsAt` ends, as "deri në 19:45".
- * The night package always ends at the night check-out time.
+ * The night package ends at the night check-out time the next day ("deri
+ * nesër në 11:50"), or the same morning for a guest who came after midnight,
+ * before the night ends: the same rule as stay_end() in the database.
  */
 function endTimeText(pkg: Package, startsAt: number, settings: Settings): string {
-  if (pkg.minutes === null) return `deri në ${settings.night_checkout}`;
-  return `deri në ${formatTime(new Date(startsAt + pkg.minutes * 60000), settings.timezone)}`;
+  if (pkg.minutes !== null) {
+    return `deri në ${formatTime(new Date(startsAt + pkg.minutes * 60000), settings.timezone)}`;
+  }
+  // "HH:MM" strings compare correctly as text
+  const startTime = formatTime(new Date(startsAt), settings.timezone);
+  const sameMorning = startTime < settings.night_end && startTime < settings.night_checkout;
+  return `deri ${sameMorning ? "sot" : "nesër"} në ${settings.night_checkout}`;
 }
 
 /** One big button per package, with its price and end time. */

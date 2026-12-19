@@ -50,7 +50,8 @@ export default function PackagesSection({ packages, settings, runChange }: Packa
     <section className="card">
       <h3>Paketat dhe çmimet</h3>
       <p className="muted small">
-        Këto zgjidhen kur jepet dhoma. Orët bosh = paketë nate (dalja deri në {settings.night_checkout}).
+        Këto zgjidhen kur jepet dhoma. Orët bosh = paketë nate: dalja të nesërmen deri në {settings.night_checkout}, po
+        atë ditë vetëm kur klienti hyn pas mesnate, para orës {settings.night_end}.
         Çmimet në {currencySymbol(settings.currency)}. Ndryshimet vlejnë për hyrjet e reja.
       </p>
 
